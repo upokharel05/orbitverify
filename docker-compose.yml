@@ -1,12 +1,16 @@
 # OrbitVerify stack. Ports: DESIGN.md §2 (chosen to avoid AstroVision's 8000/8080/5173).
 #
-#   docker compose up --build                 # full stack
-#   docker compose up fsw                     # flight software only
-#   docker compose run --rm fsw-build ctest   # unit tests (from Phase 1)
+#   docker compose up --build                          # full stack
+#   docker compose up fsw                              # flight software only
+#   docker compose run --rm --build fsw-build ctest    # fsw unit tests
+#   docker compose run --rm --build sim-test           # simulator unit tests
 #
-# Phase 0: fsw prints a heartbeat; sim is a stub. Ground services arrive in Phase 8.
+# Ground services arrive in Phase 8.
 
 name: orbitverify
+
+x-speed: &speed
+  OV_SPEED: "60"   # sim speed factor at startup (DESIGN.md §4.2, §8.1)
 
 services:
   fsw:
@@ -14,22 +18,33 @@ services:
       context: .
       dockerfile: fsw/Dockerfile
       target: runtime
-    environment:
-      OV_SPEED: "60"   # sim speed factor read at startup (DESIGN.md §4.2)
-    # Future: UDP 5001 in (SENSOR/COMMAND), 5003 test hooks (OV_TEST_HOOKS builds only).
+    environment: *speed
+    # Receives SENSOR/COMMAND on udp 5001 (Phase 3); 5003 test hooks (OV_TEST_HOOKS builds only).
     init: true         # forward Ctrl-C/stop signals properly to the binary
 
   sim:
     build:
       context: .
       dockerfile: sim/Dockerfile
-    # Future: UDP 5002 in, 6002 uplink in; HTTP 8100 sim control API.
+      target: runtime
+    environment:
+      <<: *speed
+      OV_FSW_HOST: fsw
+    ports:
+      - "8100:8100"    # sim control API, used by tests and the ground segment
+    # Receives fsw output on udp 5002 (inside the compose network).
 
-  # Build-stage image with compiler + build tree, for running unit tests.
-  # In the `tools` profile so a plain `docker compose up` doesn't start it.
+  # ---- tools profile: not started by a plain `docker compose up` ---------------
   fsw-build:
     build:
       context: .
       dockerfile: fsw/Dockerfile
       target: build
+    profiles: ["tools"]
+
+  sim-test:
+    build:
+      context: .
+      dockerfile: sim/Dockerfile
+      target: test
     profiles: ["tools"]

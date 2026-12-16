@@ -8,3 +8,5 @@ results/
 **/.venv
 docs/
 models/
+third_party/AstroVision/engine/build/
+third_party/AstroVision/frontend/

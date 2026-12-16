@@ -54,6 +54,8 @@ ok   telemetry_worst_case.json                TELEMETRY     1126 bytes
 
 ## ⚠️ Decisions the owner should confirm
 
+> **Update (Phase 2 start):** the owner confirmed A and B as chosen. C is still open and must be decided before Phase 4.
+
 These fill in gaps where DESIGN.md §6 lists a field but not its exact type. They're easy to change now, harder after Phase 3.
 
 | # | Gap | What I chose | Alternative |

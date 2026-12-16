@@ -1,0 +1,78 @@
+# OV-1 simulator configuration: the "truth" models (DESIGN.md §3, §8).
+# Everything here is simulator-side physics. Flight software thresholds live in
+# fsw/config/params.h, never here.
+
+epoch_utc: "2027-01-01T00:00:00Z"   # sat_time = 0 (DESIGN.md §6.1)
+tle_file: sim/data/ov1.tle
+default_seed: 42
+default_speed: 60          # overridden by OV_SPEED env var
+cache_hours: 48            # orbit pre-computation window (DESIGN.md §8.2)
+
+network:
+  fsw_host: fsw            # docker compose service name; override with OV_FSW_HOST
+  fsw_sensor_port: 5001    # sim -> fsw: SENSOR, COMMAND
+  sim_rx_port: 5002        # fsw -> sim: ACTUATOR, TELEMETRY, EVENT, COMMAND_ACK
+  http_port: 8100          # sim control API
+
+ground_station:
+  name: Davis
+  lat_deg: 38.5449
+  lon_deg: -121.7405
+  height_km: 0.016
+  min_elevation_deg: 10.0  # a pass counts above this
+
+targets:                   # an overflight counts within radius_km of the sub-satellite point
+  radius_km: 300.0
+  list:
+    - {name: "Sacramento Valley", lat_deg: 38.6, lon_deg: -121.5}
+    - {name: "Amazon Basin",      lat_deg: -3.5, lon_deg: -62.0}
+    - {name: "Sahara",            lat_deg: 23.0, lon_deg: 12.0}
+
+power:
+  capacity_wh: 40.0
+  start_pct: 80.0
+  bus_voltage_v: 8.0       # only used to turn solar watts into solar_current_a
+  solar_sun_pointing_w: 7.0
+  solar_target_pointing_w: 3.0
+  loads_w:
+    flight_computer: 1.0   # always on
+    adcs: 1.0              # always on
+    radio_idle: 0.5        # radio_on and not transmitting
+    radio_tx: 4.0          # replaces radio_idle while transmitting
+    camera: 5.0
+    heater: 3.0
+
+thermal:
+  # dT/dt = (Q_sun*in_sun + Q_heater*heater_on + Q_internal - k*(T - T_sink)) / C
+  # Derivation (see docs/notes/phase-02.md):
+  #   sunlight equilibrium  T_sink + (Q_sun + Q_int)/k        = 25 C
+  #   eclipse, no heater    T_sink + Q_int/k                  = -35 C (approached with tau = C/k = 36 min,
+  #                         so a ~35 min eclipse bottoms out around -15 C)
+  #   eclipse, heater on    T_sink + (Q_int + Q_heater)/k     = +15 C (> 0 C with margin)
+  # It's a lumped model of the electronics stack, not of the whole spacecraft,
+  # hence the small heat capacity.
+  k_w_per_k: 0.06
+  capacity_j_per_k: 129.6
+  q_sun_w: 3.6
+  q_heater_w: 3.0
+  q_internal_w: 2.0
+  t_sink_c: -68.333
+  start_temp_c: 15.0
+
+storage:
+  capacity_mb: 512.0
+  image_size_mb: [8.0, 15.0]   # uniform, seeded
+  downlink_mb_per_s: 2.0       # while radio_tx and the ground is in view
+
+noise:                    # Gaussian sigma (DESIGN.md §8.3)
+  battery_pct: 0.3
+  temp_c: 0.2
+  solar_current_a: 0.02
+
+# What the simulator assumes before the first ACTUATOR packet arrives.
+default_actuators:
+  heater_on: false
+  camera_on: false
+  radio_on: true
+  radio_tx: false
+  pointing: SUN

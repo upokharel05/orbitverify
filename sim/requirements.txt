@@ -1,0 +1,7 @@
+# Simulator runtime dependencies (pinned). Licenses: FastAPI (MIT), uvicorn (BSD-3),
+# PyYAML (MIT), httpx (BSD-3, test client). numpy (BSD-3) comes with astrovision-engine.
+# See DESIGN.md section 0.
+fastapi==0.115.6
+uvicorn==0.34.0
+PyYAML==6.0.2
+httpx==0.28.1
