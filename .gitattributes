@@ -1,0 +1,6 @@
+# Keep LF line endings in the repo and in checkouts: these files run inside
+# Linux containers, and CRLF breaks shell scripts and some parsers.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.zcos binary

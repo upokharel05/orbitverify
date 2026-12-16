@@ -1,0 +1,10 @@
+# Build context is the repo root; keep it small.
+.git
+**/.git
+build/
+results/
+**/node_modules
+**/__pycache__
+**/.venv
+docs/
+models/

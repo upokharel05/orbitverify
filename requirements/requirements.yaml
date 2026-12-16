@@ -1,0 +1,65 @@
+# OV-1 requirements — canonical list. Every system test must reference one of these IDs.
+# Times are satellite seconds. "within N s" is measured from the moment the triggering
+# condition has persisted long enough to count (i.e. after the persistence window).
+
+requirements:
+  - id: REQ-MODE-001
+    subsystem: CDH
+    text: OV-1 shall enter NORMAL mode within 30 s after a successful startup self-check.
+    verification: [system]
+
+  - id: REQ-MODE-002
+    subsystem: CDH
+    text: OV-1 shall leave SAFE mode only upon an accepted RESUME_NORMAL ground command.
+    verification: [system]
+
+  - id: REQ-PWR-001
+    subsystem: EPS
+    text: If battery charge is below 30% for 10 s, OV-1 shall stop imaging and power off the camera within 5 s.
+    verification: [system]
+
+  - id: REQ-PWR-002
+    subsystem: EPS
+    text: If battery charge is below 20% for 10 s, OV-1 shall enter SAFE mode within 5 s.
+    verification: [system]
+
+  - id: REQ-THM-001
+    subsystem: TCS
+    text: OV-1 shall turn the heater on when trusted temperature is below 0 C and off when above 5 C.
+    verification: [unit, system]
+
+  - id: REQ-THM-002
+    subsystem: TCS
+    text: If trusted temperature is above 45 C for 10 s, OV-1 shall power off the camera within 5 s.
+    verification: [system]
+
+  - id: REQ-SEN-001
+    subsystem: TCS
+    text: OV-1 shall detect a failed temperature sensor within 60 s and continue operating on the healthy sensor.
+    verification: [unit, system]
+
+  - id: REQ-SEN-002
+    subsystem: TCS
+    text: If both temperature sensors have failed, OV-1 shall enter SAFE mode and cycle the heater on a fixed timer (10 min on / 20 min off).
+    verification: [system]
+
+  - id: REQ-COM-001
+    subsystem: COMMS
+    text: After 6 h without a valid ground command OV-1 shall reset its radio; after 12 h it shall enter SAFE mode.
+    verification: [system]
+    notes: See DESIGN.md OPEN ITEM #1 (natural pass gaps) before implementing.
+
+  - id: REQ-CMD-001
+    subsystem: CDH
+    text: OV-1 shall acknowledge every received command within 2 s and reject invalid or unsafe commands with a reason.
+    verification: [unit, system]
+
+  - id: REQ-WDG-001
+    subsystem: CDH
+    text: OV-1 shall restart a frozen task within 5 s, and enter SAFE mode after 3 task restarts within 1 h.
+    verification: [system]
+
+  - id: REQ-PAY-001
+    subsystem: PAYLOAD
+    text: OV-1 shall take images only when over a target with battery above 50%, temperatures within limits, and free storage.
+    verification: [unit, system]

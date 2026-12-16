@@ -1,0 +1,54 @@
+# OV-1 flight software build.
+#
+#   cmake -S fsw -B build -DOV_TARGET=sim     (default; FreeRTOS POSIX port, runs in Docker)
+#   cmake -S fsw -B build -DOV_TARGET=stm32   (Phase 13; real Cortex-M port)
+#
+# Our own code is built with the strict flight-style flags (DESIGN.md §4.6).
+# The FreeRTOS kernel is third-party code, so it gets normal flags: we don't
+# want a warning inside someone else's code to break our build.
+
+cmake_minimum_required(VERSION 3.16)
+project(ov1_fsw LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(OV_TARGET "sim" CACHE STRING "Build target: sim | stm32")
+set_property(CACHE OV_TARGET PROPERTY STRINGS sim stm32)
+
+if(NOT OV_TARGET STREQUAL "sim")
+  message(FATAL_ERROR "OV_TARGET=${OV_TARGET} is not implemented yet (STM32 comes in Phase 13).")
+endif()
+
+# ---------------------------------------------------------------------------
+# FreeRTOS kernel (git submodule), POSIX port.
+# The kernel's CMake asks us for a `freertos_config` target that points at
+# the folder holding our FreeRTOSConfig.h.
+# ---------------------------------------------------------------------------
+add_library(freertos_config INTERFACE)
+target_include_directories(freertos_config SYSTEM INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/config/sim)
+
+set(FREERTOS_PORT GCC_POSIX CACHE STRING "FreeRTOS port")
+# No FREERTOS_HEAP: we turn dynamic allocation off in FreeRTOSConfig.h, so no
+# heap_N.c file is needed. Every task/queue/mutex is created statically.
+add_subdirectory(third_party/FreeRTOS-Kernel)
+
+# ---------------------------------------------------------------------------
+# Strict flags for OUR code only.
+# ---------------------------------------------------------------------------
+add_library(ov_flight_flags INTERFACE)
+target_compile_options(ov_flight_flags INTERFACE
+  -Wall -Wextra -Werror
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
+
+# ---------------------------------------------------------------------------
+# Flight software executable.
+# Phase 0: only a heartbeat task. Phase 3 replaces it with the real tasks.
+# ---------------------------------------------------------------------------
+add_executable(ov1_fsw
+  main.cpp
+)
+target_include_directories(ov1_fsw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ov1_fsw PRIVATE ov_flight_flags freertos_kernel)

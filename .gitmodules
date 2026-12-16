@@ -1,0 +1,6 @@
+[submodule "fsw/third_party/FreeRTOS-Kernel"]
+	path = fsw/third_party/FreeRTOS-Kernel
+	url = https://github.com/FreeRTOS/FreeRTOS-Kernel
+[submodule "third_party/AstroVision"]
+	path = third_party/AstroVision
+	url = https://github.com/upokharel05/AstroVision
