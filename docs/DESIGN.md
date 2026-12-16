@@ -20,7 +20,8 @@ Every tool in this project is **open source** or used under an **official free l
 | jsmn | Zero-allocation JSON tokenizer for flight software | MIT |
 | GoogleTest | Unit tests | BSD-3 |
 | Python, pytest, FastAPI | Sim, tests, backend | Open source |
-| jsonschema, referencing | Python packet validation against `interfaces/*.schema.json` | MIT |
+| jsonschema, referencing | Python packet validation against `interfaces/*.schema.json` (reference validator, error messages) | MIT |
+| jsonschema-rs | Fast validation of the same schemas (~300x faster; needed at 600x sim speed) | MIT |
 | uvicorn, PyYAML, httpx | Sim HTTP server, sim config, API test client | BSD-3 / MIT / BSD-3 |
 | NumPy | Sim orbit cache (also required by `astrovision_engine`) | BSD-3 |
 | pybind11, scikit-build-core | Build-time only: compiling AstroVision's engine bindings | BSD-3 / Apache 2.0 |

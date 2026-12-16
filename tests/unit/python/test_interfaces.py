@@ -112,3 +112,32 @@ def test_every_schema_is_valid_json_schema():
     from jsonschema import Draft202012Validator
     for path in ovi.schema_dir().glob("*.schema.json"):
         Draft202012Validator.check_schema(json.loads(path.read_text()))
+
+
+def test_fast_and_reference_validators_agree():
+    # validate() trusts jsonschema-rs for speed; the Python jsonschema library is
+    # the reference implementation. They must give the same verdict on every
+    # kind of mistake the schemas are meant to catch.
+    tlm = {"type": "TELEMETRY", "apid": 100, "seq": 1, "sat_time": 2.0, "mode": "NORMAL",
+           "battery_pct": 80.0, "temp1_c": 20.0, "temp2_c": 20.0, "temp1_ok": True,
+           "temp2_ok": True, "temp_trusted_c": None, "heater_on": False, "camera_on": False,
+           "radio_on": True, "pointing": "SUN", "images_stored": 0, "storage_used_mb": 0.0,
+           "active_faults": ["F_BATT_LOW"], "fault_counters": {"F_BATT_LOW": 1},
+           "task_health": {"TcsTask": "OK"}, "last_cmd_seq": None, "contact_age_s": 5.0}
+    ack = {"type": "COMMAND_ACK", "apid": 100, "seq": 0, "sat_time": 1.0, "cmd_seq": 4,
+           "status": "REJECTED", "reason": "DUPLICATE_SEQ"}
+    cases = [
+        tlm, {**tlm, "link": "egse"}, {**tlm, "extra": 1}, {**tlm, "mode": "NAP"},
+        {**tlm, "apid": 1}, {k: v for k, v in tlm.items() if k != "seq"},
+        {**tlm, "task_health": {"TcsTask": "RESTART"}}, {**tlm, "active_faults": ["F_X"]},
+        {**tlm, "active_faults": ["F_BATT_LOW", "F_BATT_LOW"]}, {**tlm, "seq": 16384},
+        {**tlm, "images_stored": 1.5}, {**tlm, "temp1_ok": 1},
+        ack, {k: v for k, v in ack.items() if k != "reason"}, {**ack, "status": "ACCEPTED"},
+        {**ack, "reason": "lower_case"},
+    ]
+    fast = ovi._fast_validators()
+    ref = ovi._validators()
+    for pkt in cases:
+        f = fast[pkt["type"]].is_valid(pkt)
+        r = not list(ref[pkt["type"]].iter_errors(pkt))
+        assert f == r, f"validators disagree on {pkt}"

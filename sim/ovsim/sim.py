@@ -62,6 +62,7 @@ class Simulator:
         self.last_actuator_sat_time: int | None = None
         self.rx_counts: Counter[str] = Counter()
         self.rx_rejected = 0
+        self.last_fsw_telemetry: dict[str, Any] | None = None  # the fsw's view, for logs
         self.sensor_sent = 0
         self._orbit_now: OrbitState = self.orbit.state(self.sat_time)
 
@@ -116,6 +117,8 @@ class Simulator:
         """React to a (schema-valid) packet from the flight software."""
         ptype = packet["type"]
         self.rx_counts[ptype] += 1
+        if ptype == "TELEMETRY":
+            self.last_fsw_telemetry = packet
         if ptype != "ACTUATOR":
             return  # TELEMETRY/EVENT/ACK: forwarded to ground from Phase 4 on
         self.actuators = replace(

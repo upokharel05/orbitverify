@@ -50,20 +50,32 @@ target_compile_options(ov_flight_flags INTERFACE
 add_library(ov_core STATIC
   core/packets.cpp
   core/json_codec.cpp
+  core/mode_manager.cpp
+  core/control_laws.cpp
+  core/telemetry_builder.cpp
+  core/events.cpp
 )
 target_include_directories(ov_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(ov_core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/jsmn)
 target_link_libraries(ov_core PRIVATE ov_flight_flags)
 
 # ---------------------------------------------------------------------------
-# Flight software executable.
-# Phase 0: only a heartbeat task. Phase 3 replaces it with the real tasks.
+# Flight software executable: tasks (FreeRTOS) + HAL for the chosen target.
 # ---------------------------------------------------------------------------
 add_executable(ov1_fsw
   main.cpp
+  tasks/rtos.cpp
+  tasks/tasks.cpp
+  tasks/sensor_task.cpp
+  tasks/mode_mgr_task.cpp
+  tasks/eps_task.cpp
+  tasks/tcs_task.cpp
+  tasks/adcs_task.cpp
+  tasks/telemetry_task.cpp
+  hal/${OV_TARGET}/hal_${OV_TARGET}.cpp
 )
 target_include_directories(ov1_fsw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(ov1_fsw PRIVATE ov_flight_flags freertos_kernel)
+target_link_libraries(ov1_fsw PRIVATE ov_flight_flags ov_core freertos_kernel)
 
 # ---------------------------------------------------------------------------
 # Unit tests (host only; need GoogleTest + Python, see tests/unit/CMakeLists.txt).

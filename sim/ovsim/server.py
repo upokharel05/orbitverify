@@ -13,7 +13,9 @@ never in the middle of one.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import socket
 
 import ovinterfaces as ovi
@@ -30,12 +32,45 @@ RESOLVE_RETRY_REAL_S = 5.0     # how often to retry looking up the fsw host
 
 
 class FswLink(asyncio.DatagramProtocol):
-    """UDP socket bound to 5002: receives fsw output, also sends SENSOR to the fsw."""
+    """UDP socket bound to 5002: receives fsw output, also sends SENSOR to the fsw.
+
+    If OV_FSW_LOG is set, every valid fsw packet is appended to that file as one
+    JSON line, together with the simulator's truth at the moment it arrived
+    (dev/analysis aid; the test-facing /recording API comes in Phase 4).
+    """
 
     def __init__(self, sim: Simulator) -> None:
         self.sim = sim
         self.transport: asyncio.DatagramTransport | None = None
         self._bad_logged = 0
+        path = os.environ.get("OV_FSW_LOG")
+        if path:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        # A big buffer, flushed by the clock every status line. Line buffering
+        # (one write() per packet) is far too slow on a Docker Desktop bind
+        # mount: it dropped the sim from 575x to ~430x.
+        self._log_file = open(path, "a", encoding="utf-8", buffering=65536) if path else None
+        if self._log_file:
+            log.info("logging fsw packets to %s", path)
+
+    def flush_log(self) -> None:
+        if self._log_file:
+            self._log_file.flush()
+
+    def _record(self, packet: dict) -> None:
+        s = self.sim
+        o = s.orbit.state(s.sat_time)
+        line = {
+            "rx_sat_time": s.sat_time,
+            "truth": {
+                "in_sunlight": o.in_sunlight,
+                "battery_pct": round(s.battery.pct, 3),
+                "temp_c": round(s.thermal.temp_c, 3),
+                "heater_on": s.actuators.heater_on,
+            },
+            "pkt": packet,
+        }
+        self._log_file.write(json.dumps(line, separators=(",", ":")) + "\n")
 
     def connection_made(self, transport) -> None:
         self.transport = transport
@@ -50,6 +85,8 @@ class FswLink(asyncio.DatagramProtocol):
                 log.warning("rejected packet from %s: %s", addr, exc)
             return
         self.sim.handle_fsw_packet(packet)
+        if self._log_file:
+            self._record(packet)
 
     def error_received(self, exc: Exception) -> None:
         # ICMP "port unreachable" when the fsw isn't listening yet: expected, ignore.
@@ -115,14 +152,20 @@ class Clock:
             self.sim.step()
             if self.sim.sat_time % STATUS_LOG_EVERY_S == 0:
                 self._log_status()
+                self.link.flush_log()
 
     def _log_status(self) -> None:
         s = self.sim
         o = s.snapshot()["orbit"]
-        log.info("t=%6d  batt=%5.1f%%  temp=%6.2fC  %-6s  pass=%-9s target=%s  rx=%s",
+        tm = s.last_fsw_telemetry
+        fsw = ("fsw: -" if tm is None else
+               f"fsw: {tm['mode']} batt={tm['battery_pct']:.1f}% "
+               f"T={tm['temp_trusted_c'] if tm['temp_trusted_c'] is None else round(tm['temp_trusted_c'], 1)}C "
+               f"heater={'ON' if tm['heater_on'] else 'off'}")
+        log.info("t=%6d  truth: batt=%5.1f%% temp=%6.2fC %-6s pass=%-9s | %s",
                  s.sat_time, s.battery.pct, s.thermal.temp_c,
                  "SUN" if o["in_sunlight"] else "SHADOW",
-                 ",".join(o["stations_in_view"]) or "-", o["over_target"], dict(s.rx_counts))
+                 ",".join(o["stations_in_view"]) or "-", fsw)
 
 
 # ---- HTTP API (DESIGN.md §6.8) -------------------------------------------------

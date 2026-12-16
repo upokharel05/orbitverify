@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import jsonschema_rs
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
@@ -93,6 +94,24 @@ def _validators() -> dict[str, Draft202012Validator]:
     }
 
 
+@lru_cache(maxsize=1)
+def _fast_validators() -> dict[str, Any]:
+    """Same schemas, compiled by jsonschema-rs (Rust): ~300x faster.
+
+    Why two validators: at 600x the simulator handles ~1800 packets per real
+    second, and the pure-Python validator needs ~2 ms for one TELEMETRY packet.
+    The Rust one answers "valid?" in microseconds. The Python one is only used
+    to explain WHY a packet is invalid (better messages). A unit test checks
+    the two always agree.
+    """
+    schemas = _schemas()
+    registry = jsonschema_rs.Registry([(s["$id"], s) for s in schemas.values()])
+    return {
+        ptype: jsonschema_rs.validator_for(schemas[fname], registry=registry)
+        for ptype, fname in _SCHEMA_FILES.items()
+    }
+
+
 def _enum_from_telemetry(def_name: str) -> tuple[str, ...]:
     return tuple(_schemas()["telemetry.schema.json"]["$defs"][def_name]["enum"])
 
@@ -121,16 +140,22 @@ def validate(packet: Any) -> None:
     if not isinstance(packet, dict):
         raise PacketError("packet must be a JSON object")
     ptype = packet.get("type")
-    validator = _validators().get(ptype) if isinstance(ptype, str) else None
-    if validator is None:
+    fast = _fast_validators().get(ptype) if isinstance(ptype, str) else None
+    if fast is None:
         raise PacketError(f"unknown packet type: {ptype!r}")
+    if fast.is_valid(packet):
+        return  # the common case: microseconds
+    # Invalid: ask the Python validator for a readable explanation.
+    validator = _validators()[ptype]
     errors = sorted(validator.iter_errors(packet), key=lambda e: list(e.absolute_path))
-    if errors:
-        details = "; ".join(
-            f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
-            for e in errors
-        )
-        raise PacketError(f"invalid {ptype} packet: {details}")
+    if not errors:
+        # The two validators disagree: fail safe, and say so loudly.
+        raise PacketError(f"invalid {ptype} packet (rejected by jsonschema-rs only)")
+    details = "; ".join(
+        f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
+        for e in errors
+    )
+    raise PacketError(f"invalid {ptype} packet: {details}")
 
 
 def _reject_constant(name: str) -> None:
