@@ -96,7 +96,7 @@ class SimConfig:
     default_speed: float
     cache_hours: float
     network: Network
-    ground_station: GroundStation
+    ground_stations: tuple[GroundStation, ...]
     target_radius_km: float
     targets: tuple[Target, ...]
     power: Power
@@ -131,7 +131,7 @@ def load_config(path: str | Path) -> SimConfig:
         default_speed=speed,
         cache_hours=float(raw["cache_hours"]),
         network=Network(**net),
-        ground_station=GroundStation(**raw["ground_station"]),
+        ground_stations=tuple(GroundStation(**g) for g in raw["ground_stations"]),
         target_radius_km=float(raw["targets"]["radius_km"]),
         targets=tuple(Target(**t) for t in raw["targets"]["list"]),
         power=Power(

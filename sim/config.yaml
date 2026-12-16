@@ -14,12 +14,11 @@ network:
   sim_rx_port: 5002        # fsw -> sim: ACTUATOR, TELEMETRY, EVENT, COMMAND_ACK
   http_port: 8100          # sim control API
 
-ground_station:
-  name: Davis
-  lat_deg: 38.5449
-  lon_deg: -121.7405
-  height_km: 0.016
-  min_elevation_deg: 10.0  # a pass counts above this
+# A pass counts above min_elevation_deg. ground_in_view = ANY station in view.
+# Svalbard added by owner decision on OPEN ITEM #1 (DESIGN.md §5.3).
+ground_stations:
+  - {name: Davis,    lat_deg: 38.5449, lon_deg: -121.7405, height_km: 0.016, min_elevation_deg: 10.0}
+  - {name: Svalbard, lat_deg: 78.23,   lon_deg: 15.39,     height_km: 0.5,   min_elevation_deg: 10.0}
 
 targets:                   # an overflight counts within radius_km of the sub-satellite point
   radius_km: 300.0

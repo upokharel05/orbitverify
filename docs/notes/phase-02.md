@@ -94,7 +94,30 @@ Observations to help the decision:
 - **(c) Accepting radio resets as normal** with Davis only still leaves the 12 h SAFE problem, so (c) alone isn't enough.
 - Changing the elevation mask is a DESIGN.md §1 change ("a pass counts when elevation > 10°"), so it's listed only for information.
 
-**Decision needed from the owner before F_COMMS_LOST is coded in Phase 4.** I have not changed DESIGN.md §5, `requirements.yaml`, or any threshold.
+### ✅ Resolution (owner decision)
+
+**(a) add Svalbard + raise F_COMMS_LOST to 8 h** (F_COMMS_LOST_SAFE stays 12 h). Applied in:
+- DESIGN.md §1, §5.2, §5.3 (now marked RESOLVED with the analysis), §7, §8.2, §11.3;
+- REQ-COM-001 text in `requirements.yaml`;
+- BUILD_PLAN Phase 11.
+
+Simulator changes:
+- `ground_stations` is now a list in `sim/config.yaml`;
+- `ground_in_view` = **any** station above 10° (the SENSOR contract is unchanged);
+- `/state` shows each station's elevation and which stations are in view;
+- passes from both stations are merged into contacts for the gap analysis.
+
+Re-run with both stations (`python -m ovsim.passes --hours 168 --quiet`):
+```
+96 passes -> 96 contacts (13.7/day), total contact 609 min
+MAX start->start    :  7h42m10s  (8 h F_COMMS_LOST: ok; 12 h F_COMMS_LOST_SAFE: ok)
+start->start intervals over 8 h: 0, over 12 h: 0 (of 95); margin to 8 h:  0h17m50s
+5 longest start->start intervals: 7h42m10s, 7h41m45s, 6h09m42s, 6h07m41s, 6h06m08s
+```
+The worst interval is a nightly one: the last Svalbard pass (~22:20 UTC) to the first Davis pass (~06:05 UTC). It's very stable, so the **~18 min margin** holds over the week. Consequences to remember:
+- The margin depends on the NOOP being sent at the *start* of each contact. If the ground's auto-NOOP is late or missed for one pass, a radio reset is the correct, designed response.
+- Changing the orbit (e.g. a different node time) or a station's elevation mask must re-run this analysis. A new unit test (`test_contact_gaps_below_comms_lost_threshold`) fails if the 48 h worst case reaches 8 h.
+- Sim tests: 37 pass, including new multi-station tests.
 
 ## Interview questions
 

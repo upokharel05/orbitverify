@@ -25,8 +25,9 @@ def main() -> None:
     t0 = time.perf_counter()
     orbit = OrbitModel(cfg)
     orbit.ensure_cached(0)
-    log.info("orbit: period %.2f min; %g h cache built in %.1f s; %d Davis passes in cache",
-             orbit.period_min, cfg.cache_hours, time.perf_counter() - t0, len(orbit.passes))
+    log.info("orbit: period %.2f min; %g h cache built in %.1f s; %d passes in cache (%s)",
+             orbit.period_min, cfg.cache_hours, time.perf_counter() - t0, len(orbit.passes),
+             ", ".join(gs.name for gs in cfg.ground_stations))
 
     sim = Simulator(cfg, orbit)
     log.info("scenario: seed=%d speed=%gx battery=%.0f%% epoch=%s",

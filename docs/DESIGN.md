@@ -45,7 +45,7 @@ Every tool in this project is **open source** or used under an **official free l
 
 **OV-1** is a **3U Earth-observation CubeSat** in **~500 km low Earth orbit** (97.4° inclination, sun-synchronous, ~10:30 local time crossing, so it has an eclipse every orbit).
 - ~95-minute orbits, roughly a third of each one in Earth's shadow
-- Ground station: **Davis, CA** (38.5449° N, 121.7405° W); a pass counts when elevation > 10°
+- Ground stations: **Davis, CA** (38.5449° N, 121.7405° W) and **Svalbard** (78.23° N, 15.39° E; added by the OPEN ITEM #1 decision, §5.3). A pass counts when elevation > 10°; OV-1 is "in contact" when **any** station has a pass
 - Mission: autonomously image targets when conditions allow, and downlink data during ground passes
 - Guiding rule: **survival beats mission**
 
@@ -236,14 +236,18 @@ Two implementations, chosen by CMake option `OV_TARGET=sim|stm32`:
 | `F_TEMP_BLIND` | both sensors FAILED | — | Request SAFE; heater on a fixed timer: **10 min on / 20 min off** | RESET_FAULTS + a sensor healthy |
 | `F_TEMP_COLD` | trusted temp < -10°C for 10 s | trusted sensor(s) only | Heater forced on, camera off; < -20°C for 10 s → SAFE | > -5°C |
 | `F_TEMP_HOT` | trusted temp > 45°C for 10 s | trusted sensor(s) only | Camera + heater off; > 60°C for 10 s → SAFE | < 40°C |
-| `F_COMMS_LOST` | no valid command received for **6 h** | — | Tier 1: radio reset (radio off 10 s, then on) | any valid command received |
+| `F_COMMS_LOST` | no valid command received for **8 h** (was 6 h; §5.3) | — | Tier 1: radio reset (radio off 10 s, then on) | any valid command received |
 | `F_COMMS_LOST_SAFE` | no valid command for **12 h** | — | Tier 2: request SAFE | any valid command received |
 | `F_TASK_FROZEN` | a task misses 3 consecutive check-ins | watchdog knows which task | Restart that task; 3 restarts of any task within 1 h → SAFE | auto after 1 h without a restart |
 
 ### 5.3 "Contact" definition
 Any **valid** COMMAND (including NOOP) resets the contact timer. The **ground segment auto-sends a NOOP at the start of every pass** (configurable), so normal operations keep the timer alive.
 
-> ⚠️ **OPEN ITEM #1 (must resolve before coding `F_COMMS_LOST`):** with only the Davis station and a sun-synchronous orbit, natural gaps between passes may exceed 6 h, which would trigger `F_COMMS_LOST` during normal ops. In Phase 2, compute the max natural pass gap over 48 h and report it. Owner's decision options: (a) add a second ground station (e.g. Svalbard, 78.23° N, 15.39° E), (b) raise the thresholds above the max gap, (c) accept a radio reset as normal behavior. **Do not guess; ask the owner.**
+> ✅ **OPEN ITEM #1: RESOLVED (owner decision, Phase 2).**
+> *Problem:* with only the Davis station and a sun-synchronous orbit, natural gaps between passes exceed the original 6 h `F_COMMS_LOST` threshold, and even the 12 h `F_COMMS_LOST_SAFE` threshold, so OV-1 would enter SAFE during normal ops.
+> *Analysis* (`python -m ovsim.passes`): with Davis only, there are 2.5 passes/day and the worst start-to-start interval is **13 h 04 m** in 48 h.
+> *Decision:* (a) add the **Svalbard** station (78.23° N, 15.39° E, > 10°) **and** raise `F_COMMS_LOST` to **8 h**. `F_COMMS_LOST_SAFE` stays at 12 h.
+> *Result:* with Davis + Svalbard there are 13.7 contacts/day. Over a 7-day run, the worst start-to-start interval is **7 h 42 m** (a recurring nightly gap), so neither threshold trips in normal operations. The margin to 8 h is ~18 min. A unit test (`test_contact_gaps_below_comms_lost_threshold`) guards this.
 
 ### 5.6 Watchdog test hook
 To test `F_TASK_FROZEN`, the flight software (only when built with `-DOV_TEST_HOOKS`) listens on UDP 5003 for `{"hook":"freeze_task","task":"TcsTask","duration_s":20}`. **This code must not exist in normal or STM32 builds** (guarded by `#ifdef`). This is the one place tests touch the flight software directly, so document it as such.
@@ -329,7 +333,7 @@ The canonical list is `requirements/requirements.yaml`. Every system test is tag
 | REQ-THM-002 | Temp > 45°C for 10 s → camera off within 5 s | System |
 | REQ-SEN-001 | Detect a failed temp sensor within 60 s and continue on the healthy one | Unit + system |
 | REQ-SEN-002 | Both temp sensors failed → SAFE + heater timer | System |
-| REQ-COM-001 | 6 h without contact → radio reset; 12 h → SAFE | System (high speed) |
+| REQ-COM-001 | 8 h without contact → radio reset; 12 h → SAFE | System (high speed) |
 | REQ-CMD-001 | ACK every command within 2 s; reject invalid/unsafe with a reason | Unit + system |
 | REQ-WDG-001 | Restart a frozen task within 5 s; 3 freezes → SAFE | System (test hook) |
 | REQ-PAY-001 | Image only over a target with battery > 50%, temps OK, free storage | Unit + system |
@@ -347,7 +351,7 @@ The canonical list is `requirements/requirements.yaml`. Every system test is tag
 ### 8.2 Orbit
 - Use **AstroVision's `astrovision_engine` Python package** (pybind11 bindings of the C++ SGP4 engine) from `github.com/upokharel05/AstroVision`. Include it as a **git submodule** at `third_party/AstroVision` and install it as a path dependency in the sim's Docker image.
 - OV-1's orbit: a synthetic TLE (~500 km, 97.4°, epoch 2027-01-01) stored in `sim/data/ov1.tle`
-- Each tick: position → sub-satellite lat/lon → sunlight/eclipse (cylindrical shadow model is fine) → Davis elevation (> 10° = pass) → target overflight
+- Each tick: position → sub-satellite lat/lon → sunlight/eclipse (cylindrical shadow model is fine) → elevation from each ground station (> 10° = pass; `ground_in_view` = any station) → target overflight
 - If the bindings lack a function (e.g. look angles), implement it in Python in `sim/orbit.py`, **don't modify AstroVision**.
 - Pre-compute and cache 48 h of orbit events at scenario reset for speed.
 
@@ -415,7 +419,7 @@ One test flies a full **24 h** simulated day at 600x with **randomly injected fa
 1. **Runs** — table of runs: kind, date, git SHA, pass/fail
 2. **Live / Telemetry** — live charts (battery, temps + trusted temp, storage), a mode timeline bar, the event log, **command buttons** (NOOP, ENTER_SAFE, RESUME_NORMAL, RESET_FAULTS, REQUEST_DOWNLINK) showing ACK status; can also replay a past run
 3. **Traceability matrix** — 12 requirements × latest run, green/red/grey, click → the tests and evidence
-4. **Orbit (3D)** — reuse AstroVision's Cesium globe components (copy and adapt into `ground/frontend`): the OV-1 track, the Davis station, pass visibility, sunlit/eclipse coloring
+4. **Orbit (3D)** — reuse AstroVision's Cesium globe components (copy and adapt into `ground/frontend`): the OV-1 track, the Davis and Svalbard stations, pass visibility, sunlit/eclipse coloring
 
 ---
 

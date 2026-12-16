@@ -156,10 +156,13 @@ class Simulator:
                 "lon_deg": round(o.lon_deg, 4),
                 "alt_km": round(o.alt_km, 2),
                 "in_sunlight": o.in_sunlight,
-                "station_elevation_deg": round(o.station_elevation_deg, 2),
+                "station_elevation_deg": {k: round(v, 2)
+                                          for k, v in o.station_elevations_deg.items()},
+                "stations_in_view": list(o.stations_in_view),
                 "ground_in_view": o.ground_in_view,
                 "over_target": o.over_target,
                 "next_pass": None if nxt is None else {
+                    "station": nxt.station,
                     "rise_sat_time": round(nxt.rise_s, 1),
                     "set_sat_time": round(nxt.set_s, 1),
                     "max_elevation_deg": round(nxt.max_elevation_deg, 1),

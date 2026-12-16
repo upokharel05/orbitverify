@@ -119,10 +119,10 @@ class Clock:
     def _log_status(self) -> None:
         s = self.sim
         o = s.snapshot()["orbit"]
-        log.info("t=%6d  batt=%5.1f%%  temp=%6.2fC  %-6s  davis_el=%6.1f%s  target=%s  rx=%s",
+        log.info("t=%6d  batt=%5.1f%%  temp=%6.2fC  %-6s  pass=%-9s target=%s  rx=%s",
                  s.sat_time, s.battery.pct, s.thermal.temp_c,
-                 "SUN" if o["in_sunlight"] else "SHADOW", o["station_elevation_deg"],
-                 " (PASS)" if o["ground_in_view"] else "", o["over_target"], dict(s.rx_counts))
+                 "SUN" if o["in_sunlight"] else "SHADOW",
+                 ",".join(o["stations_in_view"]) or "-", o["over_target"], dict(s.rx_counts))
 
 
 # ---- HTTP API (DESIGN.md §6.8) -------------------------------------------------

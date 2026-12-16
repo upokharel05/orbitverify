@@ -43,7 +43,7 @@ You are building **OrbitVerify**: flight software for a simulated 3U CubeSat (OV
 docker compose up --build                 # full stack
 docker compose run --rm --build fsw-build ctest   # unit tests (C++ + schema checks + Python helper); --build so edits are picked up
 docker compose run --rm --build sim-test          # simulator unit tests (pytest, no network)
-docker compose run --rm sim python -m ovsim.passes --hours 48   # Davis pass/gap + eclipse report
+docker compose run --rm sim python -m ovsim.passes --hours 48   # pass/contact-gap + eclipse report (all stations; --stations Davis to filter)
 curl localhost:8100/state                         # simulator truth (stack running)
 pytest tests/system -v                    # system tests (stack running)
 pytest tests/system -m nightly            # 24 h mission run

@@ -5,8 +5,11 @@ This module only chains the calls and caches the results:
 
     sat_time -> UTC -> SGP4 (TEME) -> Earth-fixed (ITRF) -> lat/lon/alt
                                    -> sunlit?  (engine's Earth-shadow test)
-                                   -> elevation seen from Davis
+                                   -> elevation seen from each ground station
                                    -> within 300 km of a target?
+
+`ground_in_view` is true when ANY station sees OV-1 above its minimum elevation
+(Davis + Svalbard; DESIGN.md §1, OPEN ITEM #1 decision).
 
 The orbit doesn't depend on the scenario seed, so the cache survives
 /scenario/reset. It holds one sample per satellite second for `cache_hours`
@@ -23,7 +26,7 @@ from datetime import datetime
 import astrovision_engine as av
 import numpy as np
 
-from .config import SimConfig
+from .config import GroundStation, SimConfig
 
 EARTH_MEAN_RADIUS_KM = 6371.0  # for great-circle distance to targets
 
@@ -36,14 +39,19 @@ class OrbitState:
     lon_deg: float
     alt_km: float
     in_sunlight: bool
-    station_elevation_deg: float
-    ground_in_view: bool
+    station_elevations_deg: dict[str, float]
+    stations_in_view: tuple[str, ...]
     over_target: str | None
+
+    @property
+    def ground_in_view(self) -> bool:
+        return bool(self.stations_in_view)
 
 
 @dataclass(frozen=True)
 class PassWindow:
     """One ground-station pass, in satellite seconds (from AstroVision find_passes)."""
+    station: str
     rise_s: float
     set_s: float
     max_elevation_deg: float
@@ -70,14 +78,28 @@ def read_tle(path) -> tuple[str, str]:
     return l1, l2
 
 
+def merge_contacts(passes: list[PassWindow]) -> list[tuple[float, float]]:
+    """Combine passes from all stations into contact windows (overlaps merged)."""
+    out: list[list[float]] = []
+    for p in sorted(passes, key=lambda p: p.rise_s):
+        if out and p.rise_s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], p.set_s)
+        else:
+            out.append([p.rise_s, p.set_s])
+    return [(a, b) for a, b in out]
+
+
 class OrbitModel:
     def __init__(self, cfg: SimConfig) -> None:
         self._cfg = cfg
         self._epoch_ns = av.datetime_to_unix_ns(cfg.epoch)
         self._propagator = av.Sgp4Propagator(av.parse_tle(*read_tle(cfg.tle_file)))
-        gs = cfg.ground_station
-        self._observer = av.Observer(av.Geodetic.from_degrees(gs.lat_deg, gs.lon_deg, gs.height_km))
-        self._min_elev_deg = gs.min_elevation_deg
+        self.stations: tuple[GroundStation, ...] = cfg.ground_stations
+        self._observers = [
+            av.Observer(av.Geodetic.from_degrees(gs.lat_deg, gs.lon_deg, gs.height_km))
+            for gs in self.stations
+        ]
+        self._min_elev = np.array([gs.min_elevation_deg for gs in self.stations])
         self._cache_len = int(cfg.cache_hours * 3600)
         self._target_names = [t.name for t in cfg.targets]
         self._cache_start = -1  # nothing cached yet
@@ -107,7 +129,7 @@ class OrbitModel:
         lat = np.empty(n)
         lon = np.empty(n)
         alt = np.empty(n)
-        elev = np.empty(n)
+        elev = np.empty((len(self.stations), n))  # one row per station
         sunlit = np.empty(n, dtype=bool)
 
         for i in range(n):
@@ -121,7 +143,8 @@ class OrbitModel:
             lat[i] = math.degrees(geo.latitude_rad)
             lon[i] = math.degrees(geo.longitude_rad)
             alt[i] = geo.height_km
-            elev[i] = math.degrees(av.look_angles(self._observer, r_itrf, v_itrf).elevation_rad)
+            for k, obs in enumerate(self._observers):
+                elev[k, i] = math.degrees(av.look_angles(obs, r_itrf, v_itrf).elevation_rad)
             # Shadow test: Sun (mean-of-date) vs satellite (TEME). The two frames
             # differ by nutation (< 0.01 deg), far below what an eclipse edge needs.
             sun = av.sun_position_mod_km(av.julian_date_from_unix_ns(ns))
@@ -138,6 +161,7 @@ class OrbitModel:
 
         self._lat, self._lon, self._alt = lat, lon, alt
         self._elev, self._sunlit, self._target = elev, sunlit, target
+        self._in_view = elev > self._min_elev[:, None]
         self._cache_start = start
         self.passes = self.find_passes(start, start + n)
 
@@ -153,25 +177,30 @@ class OrbitModel:
             lon_deg=float(self._lon[i]),
             alt_km=float(self._alt[i]),
             in_sunlight=bool(self._sunlit[i]),
-            station_elevation_deg=float(self._elev[i]),
-            ground_in_view=bool(self._elev[i] > self._min_elev_deg),
+            station_elevations_deg={gs.name: float(self._elev[k, i])
+                                    for k, gs in enumerate(self.stations)},
+            stations_in_view=tuple(gs.name for k, gs in enumerate(self.stations)
+                                   if self._in_view[k, i]),
             over_target=self._target_names[t] if t >= 0 else None,
         )
 
     def find_passes(self, start_s: float, end_s: float) -> list[PassWindow]:
-        """Passes above the minimum elevation, rise/set refined to ~1 ms by the engine."""
-        search = av.find_passes_unix_ns(
-            self._propagator, self._observer,
-            self.sat_time_to_unix_ns(start_s), self.sat_time_to_unix_ns(end_s),
-            math.radians(self._min_elev_deg))
+        """Passes over every station, sorted by rise. Rise/set are the moments the
+        elevation crosses the station's minimum, refined to ~1 ms by the engine."""
         out = []
-        for p in search.passes:
-            out.append(PassWindow(
-                rise_s=(p.rise.unix_ns - self._epoch_ns) / 1e9,
-                set_s=(p.set.unix_ns - self._epoch_ns) / 1e9,
-                max_elevation_deg=math.degrees(p.culmination.elevation_rad),
-            ))
-        return out
+        for gs, obs in zip(self.stations, self._observers):
+            search = av.find_passes_unix_ns(
+                self._propagator, obs,
+                self.sat_time_to_unix_ns(start_s), self.sat_time_to_unix_ns(end_s),
+                math.radians(gs.min_elevation_deg))
+            for p in search.passes:
+                out.append(PassWindow(
+                    station=gs.name,
+                    rise_s=(p.rise.unix_ns - self._epoch_ns) / 1e9,
+                    set_s=(p.set.unix_ns - self._epoch_ns) / 1e9,
+                    max_elevation_deg=math.degrees(p.culmination.elevation_rad),
+                ))
+        return sorted(out, key=lambda p: p.rise_s)
 
     def next_pass(self, sat_time: float) -> PassWindow | None:
         """The current pass if in one, else the next one inside the cache."""

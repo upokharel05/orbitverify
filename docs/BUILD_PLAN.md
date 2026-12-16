@@ -72,7 +72,7 @@ Days assume ~6–8 focused hours. **Days 1–2 are never cut.** Cut order if beh
 - **Done when:** you can watch OV-1 live, inject a fault from a terminal, see it go SAFE on screen, and click RESUME_NORMAL.
 
 ### Phase 11 — 3D orbit page *(cut #2)*
-- Port AstroVision's Cesium globe; OV-1 track, Davis station, pass + eclipse coloring
+- Port AstroVision's Cesium globe; OV-1 track, Davis + Svalbard stations, pass + eclipse coloring
 - **Done when:** the globe shows OV-1 moving in sync with live telemetry.
 
 ---

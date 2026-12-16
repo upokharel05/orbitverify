@@ -45,9 +45,12 @@ requirements:
 
   - id: REQ-COM-001
     subsystem: COMMS
-    text: After 6 h without a valid ground command OV-1 shall reset its radio; after 12 h it shall enter SAFE mode.
+    text: After 8 h without a valid ground command OV-1 shall reset its radio; after 12 h it shall enter SAFE mode.
     verification: [system]
-    notes: See DESIGN.md OPEN ITEM #1 (natural pass gaps) before implementing.
+    notes: >-
+      Radio-reset threshold raised from 6 h to 8 h, and the Svalbard station added,
+      by owner decision on DESIGN.md OPEN ITEM #1 (worst natural contact interval
+      with Davis + Svalbard is 7 h 42 m over 7 days).
 
   - id: REQ-CMD-001
     subsystem: CDH
