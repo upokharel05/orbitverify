@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/actuator.schema.json",
+  "title": "ACTUATOR packet, fsw -> sim, every 1 sat-second and on change (DESIGN.md 6.3)",
+  "allOf": [{ "$ref": "header.schema.json" }],
+  "properties": {
+    "type": { "const": "ACTUATOR" },
+    "apid": { "const": 100 },
+    "heater_on": { "type": "boolean" },
+    "camera_on": { "type": "boolean" },
+    "radio_on": { "type": "boolean" },
+    "radio_tx": { "type": "boolean" },
+    "pointing": { "enum": ["SUN", "TARGET"] },
+    "take_image": { "type": "boolean", "description": "one-shot" }
+  },
+  "required": ["heater_on", "camera_on", "radio_on", "radio_tx", "pointing", "take_image"],
+  "unevaluatedProperties": false
+}

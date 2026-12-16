@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/telemetry.schema.json",
+  "title": "TELEMETRY packet, fsw -> sim -> ground, 1 Hz (DESIGN.md 6.4)",
+  "allOf": [{ "$ref": "header.schema.json" }],
+  "$defs": {
+    "fault_id": {
+      "enum": ["F_BATT_LOW", "F_BATT_CRIT", "F_TEMP_SENSOR_1", "F_TEMP_SENSOR_2", "F_TEMP_BLIND",
+               "F_TEMP_COLD", "F_TEMP_HOT", "F_COMMS_LOST", "F_COMMS_LOST_SAFE", "F_TASK_FROZEN"]
+    },
+    "task_name": {
+      "enum": ["WatchdogTask", "FaultMgrTask", "CmdHandlerTask", "ModeMgrTask", "SensorTask",
+               "EpsTask", "TcsTask", "AdcsTask", "PayloadTask", "CommsTask", "TelemetryTask"]
+    }
+  },
+  "properties": {
+    "type": { "const": "TELEMETRY" },
+    "apid": { "const": 100 },
+    "mode": { "enum": ["STARTUP", "NORMAL", "IMAGING", "DOWNLINK", "SAFE"] },
+    "battery_pct": { "type": "number" },
+    "temp1_c": { "type": "number" },
+    "temp2_c": { "type": "number" },
+    "temp1_ok": { "type": "boolean" },
+    "temp2_ok": { "type": "boolean" },
+    "temp_trusted_c": {
+      "description": "Temperature the fsw trusts; null when no sensor is trusted (F_TEMP_BLIND)",
+      "type": ["number", "null"]
+    },
+    "heater_on": { "type": "boolean" },
+    "camera_on": { "type": "boolean" },
+    "radio_on": { "type": "boolean" },
+    "pointing": { "enum": ["SUN", "TARGET"] },
+    "images_stored": { "type": "integer", "minimum": 0 },
+    "storage_used_mb": { "type": "number", "minimum": 0 },
+    "active_faults": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/fault_id" },
+      "uniqueItems": true
+    },
+    "fault_counters": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/fault_id" },
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "task_health": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/task_name" },
+      "additionalProperties": { "enum": ["OK", "MISSED", "RESTARTED"] }
+    },
+    "last_cmd_seq": {
+      "description": "cmd_seq of the last valid command; null if none received yet",
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "contact_age_s": { "type": "number", "minimum": 0, "description": "sat seconds since last valid command" }
+  },
+  "required": ["mode", "battery_pct", "temp1_c", "temp2_c", "temp1_ok", "temp2_ok", "temp_trusted_c",
+               "heater_on", "camera_on", "radio_on", "pointing", "images_stored", "storage_used_mb",
+               "active_faults", "fault_counters", "task_health", "last_cmd_seq", "contact_age_s"],
+  "unevaluatedProperties": false
+}

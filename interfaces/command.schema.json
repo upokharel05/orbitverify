@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/command.schema.json",
+  "title": "COMMAND packet, ground -> sim -> fsw (DESIGN.md 6.6)",
+  "description": "'name' is any string on purpose: the fsw (not the schema) decides whether a command is known, so it can reply REJECTED/UNKNOWN_COMMAND (REQ-CMD-001). v1 commands: NOOP, ENTER_SAFE, RESUME_NORMAL, RESET_FAULTS, REQUEST_DOWNLINK.",
+  "allOf": [{ "$ref": "header.schema.json" }],
+  "properties": {
+    "type": { "const": "COMMAND" },
+    "apid": { "const": 200 },
+    "cmd_seq": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "unique, increasing" },
+    "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 23 },
+    "args": { "type": "object" }
+  },
+  "required": ["cmd_seq", "name", "args"],
+  "unevaluatedProperties": false
+}

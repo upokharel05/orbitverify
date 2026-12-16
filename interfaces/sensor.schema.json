@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/sensor.schema.json",
+  "title": "SENSOR packet, sim -> fsw, every 1 sat-second (DESIGN.md 6.2)",
+  "allOf": [{ "$ref": "header.schema.json" }],
+  "properties": {
+    "type": { "const": "SENSOR" },
+    "apid": { "const": 1 },
+    "battery_pct": { "type": "number", "description": "%" },
+    "solar_current_a": { "type": "number", "description": "A" },
+    "temp1_c": { "type": "number", "description": "deg C (a dead sensor reads -999)" },
+    "temp2_c": { "type": "number", "description": "deg C (a dead sensor reads -999)" },
+    "in_sunlight": { "type": "boolean" },
+    "ground_in_view": { "type": "boolean" },
+    "over_target": {
+      "description": "Target name, or null when not over a target",
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 31
+    },
+    "speed_factor": { "type": "number", "exclusiveMinimum": 0, "description": "current sim speed" }
+  },
+  "required": ["battery_pct", "solar_current_a", "temp1_c", "temp2_c", "in_sunlight",
+               "ground_in_view", "over_target", "speed_factor"],
+  "unevaluatedProperties": false
+}

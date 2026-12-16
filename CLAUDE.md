@@ -41,7 +41,7 @@ You are building **OrbitVerify**: flight software for a simulated 3U CubeSat (OV
 ## Common commands (keep updated as they're created)
 ```bash
 docker compose up --build                 # full stack
-docker compose run --rm fsw-build ctest   # unit tests
+docker compose run --rm --build fsw-build ctest   # unit tests (C++ + schema checks + Python helper); --build so edits are picked up
 pytest tests/system -v                    # system tests (stack running)
 pytest tests/system -m nightly            # 24 h mission run
 ```

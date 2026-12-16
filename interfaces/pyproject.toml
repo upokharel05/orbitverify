@@ -1,0 +1,15 @@
+[project]
+name = "ovinterfaces"
+version = "0.1.0"
+description = "OV-1 packet builders and JSON-schema validation (OrbitVerify DESIGN.md section 6)"
+requires-python = ">=3.11"
+dependencies = ["jsonschema>=4.18", "referencing>=0.30"]
+
+# Install editable (pip install -e interfaces) so the package keeps finding the
+# schemas next to it in interfaces/. Otherwise set OV_SCHEMA_DIR.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ovinterfaces"]

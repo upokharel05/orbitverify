@@ -1,16 +1,28 @@
 # OV-1 flight software image (sim target, FreeRTOS POSIX port).
-# Build context is the repo root (see docker-compose.yml) so later phases can
-# reach interfaces/*.schema.json and tests/unit from here.
+# Build context is the repo root (see docker-compose.yml) so the build can
+# reach interfaces/*.schema.json and tests/unit.
 
 # ---- Stage 1: build ---------------------------------------------------------
 # Also used directly by the `fsw-build` compose service for running ctest.
 FROM debian:bookworm-slim AS build
 
+# libgtest-dev: GoogleTest (BSD-3), prebuilt by Debian.
+# python3 + venv: for the schema check and Python helper tests run by ctest.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential cmake \
+ && apt-get install -y --no-install-recommends \
+      build-essential cmake libgtest-dev python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
 
+# Pinned Python packages in a venv (Debian forbids pip into the system Python).
+# Copied before the sources so this layer stays cached across code edits.
+COPY interfaces/requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+ENV PATH="/opt/venv/bin:${PATH}"
+
 WORKDIR /src
+COPY interfaces/ interfaces/
+COPY tests/unit/ tests/unit/
 COPY fsw/ fsw/
 
 RUN cmake -S fsw -B build -DOV_TARGET=sim -DCMAKE_BUILD_TYPE=Release \

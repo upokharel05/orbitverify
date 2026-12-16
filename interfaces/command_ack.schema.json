@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/command_ack.schema.json",
+  "title": "COMMAND_ACK packet, fsw -> ground (DESIGN.md 6.7)",
+  "allOf": [
+    { "$ref": "header.schema.json" },
+    {
+      "description": "reason is required when status is REJECTED",
+      "if": { "properties": { "status": { "const": "REJECTED" } } },
+      "then": { "required": ["reason"] }
+    }
+  ],
+  "properties": {
+    "type": { "const": "COMMAND_ACK" },
+    "apid": { "const": 100 },
+    "cmd_seq": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "status": { "enum": ["ACCEPTED", "REJECTED", "EXECUTED"] },
+    "reason": {
+      "description": "e.g. UNKNOWN_COMMAND, DUPLICATE_SEQ, INVALID_IN_MODE, CRITICAL_FAULT_ACTIVE",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 31
+    }
+  },
+  "required": ["cmd_seq", "status"],
+  "unevaluatedProperties": false
+}

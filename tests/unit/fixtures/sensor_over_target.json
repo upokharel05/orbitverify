@@ -1,0 +1,14 @@
+{
+  "type": "SENSOR",
+  "apid": 1,
+  "seq": 16383,
+  "sat_time": 51234.5,
+  "battery_pct": 63.1,
+  "solar_current_a": 0.312,
+  "temp1_c": 18.4,
+  "temp2_c": 18.55,
+  "in_sunlight": true,
+  "ground_in_view": true,
+  "over_target": "Sacramento Valley",
+  "speed_factor": 600
+}

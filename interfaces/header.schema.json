@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/header.schema.json",
+  "title": "OV-1 common packet header (DESIGN.md 6.1)",
+  "description": "Fields present in every packet. The simulator may add 'link' when it forwards fsw output to the ground (DESIGN.md 2, rule 4). Max serialized size: 2048 bytes (checked by code, not expressible in JSON Schema).",
+  "type": "object",
+  "properties": {
+    "type": {
+      "enum": ["SENSOR", "ACTUATOR", "TELEMETRY", "EVENT", "COMMAND", "COMMAND_ACK"]
+    },
+    "apid": {
+      "description": "Source: 1 = sim, 100 = fsw C&DH, 200 = ground",
+      "enum": [1, 100, 200]
+    },
+    "seq": {
+      "description": "Per-source counter, wraps at 16383 (14-bit, CCSDS-style)",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16383
+    },
+    "sat_time": {
+      "description": "Satellite seconds since scenario epoch 2027-01-01T00:00:00Z",
+      "type": "number",
+      "minimum": 0
+    },
+    "link": {
+      "description": "Added by the simulator when forwarding to ground: radio (pass) or egse (test port)",
+      "enum": ["radio", "egse"]
+    }
+  },
+  "required": ["type", "apid", "seq", "sat_time"]
+}

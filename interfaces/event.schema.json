@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/orbitverify/event.schema.json",
+  "title": "EVENT packet, fsw -> sim -> ground (DESIGN.md 6.5)",
+  "allOf": [{ "$ref": "header.schema.json" }],
+  "properties": {
+    "type": { "const": "EVENT" },
+    "apid": { "const": 100 },
+    "event_id": {
+      "description": "e.g. F_BATT_CRIT_SET, MODE_CHANGE",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 31
+    },
+    "severity": { "enum": ["INFO", "WARN", "CRIT"] },
+    "message": { "type": "string", "maxLength": 127 },
+    "data": {
+      "type": "object",
+      "additionalProperties": { "type": ["number", "string", "boolean"] }
+    }
+  },
+  "required": ["event_id", "severity", "message", "data"],
+  "unevaluatedProperties": false
+}

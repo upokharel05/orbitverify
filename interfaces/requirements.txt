@@ -1,0 +1,5 @@
+# Pinned for reproducible builds. Licenses: jsonschema (MIT), referencing (MIT),
+# pytest (MIT). See DESIGN.md section 0.
+jsonschema==4.23.0
+referencing==0.35.1
+pytest==8.3.3

@@ -20,6 +20,7 @@ Every tool in this project is **open source** or used under an **official free l
 | jsmn | Zero-allocation JSON tokenizer for flight software | MIT |
 | GoogleTest | Unit tests | BSD-3 |
 | Python, pytest, FastAPI | Sim, tests, backend | Open source |
+| jsonschema, referencing | Python packet validation against `interfaces/*.schema.json` | MIT |
 | Docker Engine / Docker Desktop | Containers | Docker Engine is open source; Docker Desktop is free for personal use |
 | GitHub Actions | CI | Free for public repositories |
 | PostgreSQL | Results DB | PostgreSQL License |

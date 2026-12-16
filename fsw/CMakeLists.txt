@@ -44,6 +44,18 @@ target_compile_options(ov_flight_flags INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
 
 # ---------------------------------------------------------------------------
+# ov_core: pure flight logic (packets, JSON codec, later mode manager/FDIR).
+# It does NOT link FreeRTOS, so unit tests can run it on the host directly.
+# ---------------------------------------------------------------------------
+add_library(ov_core STATIC
+  core/packets.cpp
+  core/json_codec.cpp
+)
+target_include_directories(ov_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ov_core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/jsmn)
+target_link_libraries(ov_core PRIVATE ov_flight_flags)
+
+# ---------------------------------------------------------------------------
 # Flight software executable.
 # Phase 0: only a heartbeat task. Phase 3 replaces it with the real tasks.
 # ---------------------------------------------------------------------------
@@ -52,3 +64,14 @@ add_executable(ov1_fsw
 )
 target_include_directories(ov1_fsw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ov1_fsw PRIVATE ov_flight_flags freertos_kernel)
+
+# ---------------------------------------------------------------------------
+# Unit tests (host only; need GoogleTest + Python, see tests/unit/CMakeLists.txt).
+# They live in tests/unit (DESIGN.md §14), outside this folder, so we give
+# CMake an explicit build directory for them.
+# ---------------------------------------------------------------------------
+option(OV_BUILD_TESTS "Build unit tests" ON)
+if(OV_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tests/unit ${CMAKE_BINARY_DIR}/tests/unit)
+endif()
