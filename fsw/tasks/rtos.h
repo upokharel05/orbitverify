@@ -3,11 +3,11 @@
 //   * Data store: one SystemState behind a mutex. Copy in, work on the copy,
 //     write back your own fields. Never hold the lock while doing I/O.
 //   * Queues: eventQueue (any -> TelemetryTask), modeRequestQueue (-> ModeMgrTask),
-//     cmdQueue (HAL -> CmdHandlerTask; used from Phase 4).
+//     cmdQueue (SensorTask/HAL -> CmdHandlerTask).
 //   * Sat-second ticks: SensorTask calls notify_new_sat_second() when a SENSOR
 //     with a new sat_time arrives; every 1 s task blocks in wait_for_sat_second().
 //
-// Everything is created statically in rtos_init(), before the scheduler starts.
+// Everything is created statically in init(), before the scheduler starts.
 #pragma once
 
 #include <cstdint>
@@ -21,8 +21,8 @@
 namespace ov::rtos {
 
 // Mode change requests (DESIGN.md §4.3). Only ModeMgrTask changes the mode;
-// everyone else asks through modeRequestQueue. Phase 4 adds the senders.
-enum class ModeRequest : uint8_t { EnterSafe, ResumeNormal, EnterDownlink };
+// everyone else asks through modeRequestQueue.
+enum class ModeRequest : uint8_t { EnterSafeFdir, EnterSafeCmd, ResumeNormal, EnterDownlink };
 
 bool init();  // create mutex + queues; call once before the scheduler starts
 
@@ -30,31 +30,28 @@ bool init();  // create mutex + queues; call once before the scheduler starts
 // Both return false if the lock can't be taken within a few ticks (then the
 // caller skips this cycle rather than blocking forever).
 bool ds_read(SystemState& out);
-
 template <typename Fn>
 bool ds_update(Fn&& fn);  // fn(SystemState&) runs under the lock
 
-// ---- Queues ------------------------------------------------------------------
-// Non-blocking. If the queue is full the event is dropped and counted (a
-// flight task must never stall because telemetry is behind).
-bool post_event(const EventFrame& e);
-bool take_event(EventFrame& out);     // non-blocking
+// ---- Queues (all non-blocking for senders) -----------------------------------
+bool post_event(const EventFrame& e);   // dropped + counted if full
+bool take_event(EventFrame& out);
 uint32_t events_dropped();
 
-QueueHandle_t mode_request_queue();
-QueueHandle_t cmd_queue();
+bool post_mode_request(ModeRequest r);
+bool take_mode_request(ModeRequest& out);
+
+bool post_command(const CommandFrame& c);
+bool wait_command(CommandFrame& out, TickType_t timeout);  // CmdHandlerTask blocks here
 
 // ---- Sat-second scheduling ---------------------------------------------------
-// Register the calling task to be woken once per new sat-second.
-void subscribe_sat_second(TaskHandle_t task);
-// SensorTask: wake every subscriber.
-void notify_new_sat_second();
-// 1 s tasks: block until the next sat-second, or until the stale timeout
-// (params::kSensorStaleSatS at the current speed). Returns true if woken by a
-// new sat-second, false on timeout.
-bool wait_for_sat_second();
-// SensorTask updates this from each SENSOR's speed_factor.
-void set_speed_factor(float speed);
+// Register `task` (identified by `id`) for sat-second wake-ups. Called again
+// with the new handle when the watchdog restarts a task.
+void subscribe_sat_second(TaskId id, TaskHandle_t task);
+void notify_new_sat_second();          // SensorTask: wake every subscriber
+bool wait_for_sat_second();            // true = new sat-second, false = stale timeout
+void set_speed_factor(float speed);    // from each SENSOR's speed_factor
+TickType_t sat_seconds_to_ticks(double sat_s);  // at the current speed, >= 1 tick
 
 // ---- Internal: lock primitives used by ds_update ---------------------------
 bool ds_lock();

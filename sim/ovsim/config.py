@@ -20,6 +20,10 @@ class Network:
     fsw_sensor_port: int
     sim_rx_port: int
     http_port: int
+    ground_host: str
+    uplink_port: int
+    downlink_port: int
+    egse_port: int
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,7 @@ def load_config(path: str | Path) -> SimConfig:
 
     net = dict(raw["network"])
     net["fsw_host"] = os.environ.get("OV_FSW_HOST", net["fsw_host"])
+    net["ground_host"] = os.environ.get("OV_GROUND_HOST", net["ground_host"])
     speed = float(os.environ.get("OV_SPEED", raw["default_speed"]))
 
     p = raw["power"]

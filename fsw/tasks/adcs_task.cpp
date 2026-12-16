@@ -13,6 +13,7 @@ StaticTask_t g_tcb;
 void run(void* /*params*/) {
     for (;;) {
         rtos::wait_for_sat_second();
+        cycle_start(TaskId::Adcs);
         SystemState s;
         if (!rtos::ds_read(s)) continue;
         const Pointing p = pointing_for_mode(s.mode);

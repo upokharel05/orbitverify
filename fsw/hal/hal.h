@@ -34,3 +34,13 @@ bool hal_poll_command(ov::CommandFrame& out);
 
 // Show the mode on an LED (STM32). No-op in the simulation.
 void hal_led_set_mode(ov::Mode m);
+
+#ifdef OV_TEST_HOOKS
+// ---- Test builds only (DESIGN.md §5.6): NOT part of the flight HAL ----------
+struct HalTestHook {
+    char task[24];       // task name, e.g. "TcsTask"
+    double duration_s;   // satellite seconds to freeze
+};
+// Next freeze request received on UDP 5003, if any. Non-blocking.
+bool hal_poll_test_hook(HalTestHook& out);
+#endif

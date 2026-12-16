@@ -208,6 +208,9 @@ TEST(TelemetryBuilder, ReportsCommandedActuatorsAndContactAge) {
 
     s.sat_time = 10.0;  // sat_time jumped backwards (scenario reset): clamp, never negative
     EXPECT_DOUBLE_EQ(build_telemetry(s).contact_age_s, 0.0);
+
+    s.boot_sat_time = 5.0;  // SensorTask re-baselined boot on the jump; old contact is "future"
+    EXPECT_DOUBLE_EQ(build_telemetry(s).contact_age_s, 5.0);
 }
 
 TEST(Events, ModeChangeEventIsBoundedAndComplete) {

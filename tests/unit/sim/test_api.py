@@ -3,12 +3,13 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from ovsim.server import Clock, FswLink, create_app
+from ovsim.server import Clock, FswLink, Resolver, create_app
 
 
 @pytest.fixture
 def client(sim):
-    clock = Clock(sim, FswLink(sim), "fsw", 5001)
+    link = FswLink(sim, *(Resolver(n, "localhost", 1) for n in ("fsw", "egse", "radio")))
+    clock = Clock(sim, link)
     return TestClient(create_app(sim, clock)), sim, clock
 
 
@@ -44,3 +45,24 @@ def test_speed(client):
     assert c.post("/speed", json={"factor": 0}).status_code == 422
     assert c.post("/speed", json={"factor": 1000}).status_code == 422
     assert sim.speed_factor == 600.0
+
+
+def test_faults_api(client):
+    c, sim, _ = client
+    r = c.post("/faults", json={"fault": "battery_drain", "params": {"watts": 25}})
+    assert r.status_code == 200 and r.json()["params"] == {"watts": 25}
+    assert c.get("/state").json()["faults"] == {"battery_drain": {"watts": 25}}
+    assert c.post("/faults", json={"fault": "meteor"}).status_code == 422
+    assert c.post("/faults", json={"fault": "temp_sensor_dead", "params": {"sensor": 3}}).status_code == 422
+    assert c.delete("/faults/battery_drain").status_code == 200
+    assert c.delete("/faults/battery_drain").status_code == 404
+
+
+def test_recording_api(client):
+    c, sim, _ = client
+    for i in range(3):
+        sim.record("fsw", {"type": "TELEMETRY", "i": i})
+    sim.record("fsw", {"type": "EVENT"})
+    r = c.get("/recording", params={"since_seq": 1, "types": "TELEMETRY"}).json()
+    assert [p["packet"]["i"] for p in r["packets"]] == [1, 2]
+    assert r["next_seq"] == 3 and r["latest_seq"] == 4

@@ -31,6 +31,9 @@ class Battery:
         self.energy_wh = cfg.capacity_wh * min(max(start_pct, 0.0), 100.0) / 100.0
         self.generation_w = 0.0
         self.load_w = 0.0
+        # Injected faults (DESIGN.md §6.8)
+        self.extra_load_w = 0.0      # battery_drain
+        self.solar_failed = False    # solar_failure
 
     @property
     def pct(self) -> float:
@@ -41,7 +44,7 @@ class Battery:
         return self.generation_w / self.cfg.bus_voltage_v
 
     def generation(self, in_sunlight: bool, pointing: str) -> float:
-        if not in_sunlight:
+        if not in_sunlight or self.solar_failed:
             return 0.0
         if pointing == "TARGET":
             return self.cfg.solar_target_pointing_w
@@ -56,7 +59,7 @@ class Battery:
             w += c.load_camera_w
         if act.heater_on:
             w += c.load_heater_w
-        return w
+        return w + self.extra_load_w
 
     def step(self, dt_s: float, in_sunlight: bool, act: ActuatorState) -> None:
         self.generation_w = self.generation(in_sunlight, act.pointing)
@@ -76,16 +79,21 @@ class ThermalModel:
     def __init__(self, cfg: Thermal, start_temp_c: float | None = None) -> None:
         self.cfg = cfg
         self.temp_c = cfg.start_temp_c if start_temp_c is None else start_temp_c
+        self.sink_offset_c = 0.0  # env_hot (+) / env_cold (-) faults shift the sink
+
+    @property
+    def t_sink_c(self) -> float:
+        return self.cfg.t_sink_c + self.sink_offset_c
 
     def equilibrium_c(self, in_sunlight: bool, heater_on: bool) -> float:
         c = self.cfg
         q = c.q_internal_w + (c.q_sun_w if in_sunlight else 0.0) + (c.q_heater_w if heater_on else 0.0)
-        return c.t_sink_c + q / c.k_w_per_k
+        return self.t_sink_c + q / c.k_w_per_k
 
     def step(self, dt_s: float, in_sunlight: bool, heater_on: bool) -> None:
         c = self.cfg
         q_in = (c.q_sun_w * in_sunlight + c.q_heater_w * heater_on + c.q_internal_w)
-        q_out = c.k_w_per_k * (self.temp_c - c.t_sink_c)
+        q_out = c.k_w_per_k * (self.temp_c - self.t_sink_c)
         self.temp_c += (q_in - q_out) / c.capacity_j_per_k * dt_s
 
 

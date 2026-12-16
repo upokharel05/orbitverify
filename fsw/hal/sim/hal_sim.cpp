@@ -208,11 +208,26 @@ bool hal_set_actuators(const ov::ActuatorFrame& frame) {
     return n > 0 && send_raw(buf, n);
 }
 
+// Print one line to stdout WITHOUT stdio. printf() takes a lock on stdout; if
+// the watchdog deletes a task (pthread_cancel) while it's inside printf, that
+// lock is never released and every later printf hangs forever. A single
+// write(2) syscall holds no user-space lock, so a cancel can't leave one behind.
+void log_line(const char* data, std::size_t len) {
+    static constexpr char kPrefix[] = "[fsw] ";
+    char line[ov::kMaxPacketBytes + 16];
+    if (len > ov::kMaxPacketBytes) len = ov::kMaxPacketBytes;
+    std::memcpy(line, kPrefix, sizeof(kPrefix) - 1);
+    std::memcpy(line + sizeof(kPrefix) - 1, data, len);
+    line[sizeof(kPrefix) - 1 + len] = '\n';
+    const ssize_t ignored = write(STDOUT_FILENO, line, sizeof(kPrefix) + len);
+    (void)ignored;  // logging is best-effort
+}
+
 bool hal_send_packet(const char* json, size_t len) {
     // Dev visibility: print EVENT packets to stdout (docker compose logs fsw).
     // This is a HAL detail of the sim target; the STM32 HAL won't print.
     if (json != nullptr && len > 0 && std::strstr(json, "\"type\":\"EVENT\"") != nullptr) {
-        std::printf("[fsw] %.*s\n", static_cast<int>(len), json);
+        log_line(json, len);
     }
     return send_raw(json, len);
 }
@@ -233,3 +248,38 @@ bool hal_poll_command(ov::CommandFrame& out) {
 void hal_led_set_mode(ov::Mode /*m*/) {
     // No LED in the simulation.
 }
+
+#ifdef OV_TEST_HOOKS
+// ---- Test builds only (DESIGN.md §5.6): UDP 5003 freeze hook ------------------
+namespace {
+int g_hook_sock = -2;  // -2: not opened yet, -1: failed
+
+void open_hook_socket() {
+    g_hook_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (g_hook_sock < 0) return;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_port = htons(static_cast<uint16_t>(env_int("OV_HOOK_PORT", 5003)));
+    const int flags = fcntl(g_hook_sock, F_GETFL, 0);
+    if (bind(g_hook_sock, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || flags < 0 ||
+        fcntl(g_hook_sock, F_SETFL, flags | O_NONBLOCK) != 0) {
+        close(g_hook_sock);
+        g_hook_sock = -1;
+        return;
+    }
+    static constexpr char kMsg[] = "TEST HOOKS ENABLED: listening udp :5003 (not a flight build)";
+    log_line(kMsg, sizeof(kMsg) - 1);  // runs inside SensorTask: no stdio (see log_line)
+}
+}  // namespace
+
+bool hal_poll_test_hook(HalTestHook& out) {
+    if (g_hook_sock == -2) open_hook_socket();
+    if (g_hook_sock < 0) return false;
+    char buf[512];
+    const ssize_t n = recvfrom(g_hook_sock, buf, sizeof(buf), MSG_DONTWAIT, nullptr, nullptr);
+    if (n <= 0) return false;
+    return ov::decode_freeze_hook(buf, static_cast<std::size_t>(n), out.task, sizeof(out.task),
+                                  out.duration_s);
+}
+#endif

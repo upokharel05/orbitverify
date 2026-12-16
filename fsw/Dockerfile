@@ -20,12 +20,15 @@ RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
 ENV PATH="/opt/venv/bin:${PATH}"
 
+# OFF for normal builds; system tests build with OV_TEST_HOOKS=ON (DESIGN.md §5.6).
+ARG OV_TEST_HOOKS=OFF
+
 WORKDIR /src
 COPY interfaces/ interfaces/
 COPY tests/unit/ tests/unit/
 COPY fsw/ fsw/
 
-RUN cmake -S fsw -B build -DOV_TARGET=sim -DCMAKE_BUILD_TYPE=Release \
+RUN cmake -S fsw -B build -DOV_TARGET=sim -DCMAKE_BUILD_TYPE=Release -DOV_TEST_HOOKS=${OV_TEST_HOOKS} \
  && cmake --build build -j"$(nproc)"
 
 WORKDIR /src/build

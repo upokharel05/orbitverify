@@ -28,13 +28,18 @@ TelemetryFrame build_telemetry(const SystemState& s) {
     t.task_health = s.task_health;
     t.has_last_cmd = s.has_last_cmd;
     t.last_cmd_seq = s.last_cmd_seq;
-    // Contact age: since the last valid command, or since boot if there was
-    // none. Clamped at 0, because sat_time can jump backwards on a scenario reset.
-    const double ref = (s.last_contact_sat_time >= 0.0) ? s.last_contact_sat_time
-                                                        : s.boot_sat_time;
-    const double age = (ref >= 0.0) ? s.sat_time - ref : 0.0;
-    t.contact_age_s = age > 0.0 ? age : 0.0;
+    t.contact_age_s = contact_age_s(s);
     return t;
+}
+
+double contact_age_s(const SystemState& s) {
+    // Since the last valid command, or since boot if there was none. A "last
+    // contact" in the future means sat_time jumped back (scenario reset): it
+    // belongs to the old timeline, so fall back to boot. Clamped at 0.
+    const bool contact_valid = s.last_contact_sat_time >= 0.0 && s.last_contact_sat_time <= s.sat_time;
+    const double ref = contact_valid ? s.last_contact_sat_time : s.boot_sat_time;
+    const double age = (ref >= 0.0) ? s.sat_time - ref : 0.0;
+    return age > 0.0 ? age : 0.0;
 }
 
 uint16_t next_fsw_seq() {

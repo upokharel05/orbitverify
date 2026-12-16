@@ -49,6 +49,9 @@ curl -X POST localhost:8100/speed -H 'content-type: application/json' -d '{"fact
 # Log every fsw packet + truth, then analyse cadence / battery / heater (Git Bash: prefix MSYS_NO_PATHCONV=1)
 OV_FSW_LOG=/app/results/fsw_rx.jsonl docker compose up --build -d
 python tools/analyze_fsw_log.py results/fsw_rx.jsonl
+OV_TEST_HOOKS=ON docker compose up --build -d     # test build: freeze-task hook on udp 5003 (never for flight)
+python tools/ovctl.py state | fault battery_drain watts=30 | clear battery_drain | cmd RESUME_NORMAL --wait-pass | events | wait-mode SAFE
+# Max reliable sim speed for tests on the POSIX port: 300x (DESIGN.md §8.1)
 pytest tests/system -v                    # system tests (stack running)
 pytest tests/system -m nightly            # 24 h mission run
 ```

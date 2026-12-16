@@ -37,4 +37,11 @@ std::size_t encode_telemetry(const TelemetryFrame& f, char* buf, std::size_t cap
 std::size_t encode_event(const EventFrame& f, char* buf, std::size_t cap);
 std::size_t encode_command_ack(const CommandAckFrame& f, char* buf, std::size_t cap);
 
+#ifdef OV_TEST_HOOKS
+// Test builds only (DESIGN.md §5.6):
+//   {"hook":"freeze_task","task":"TcsTask","duration_s":20}
+bool decode_freeze_hook(const char* json, std::size_t len, char* task, std::size_t task_cap,
+                        double& duration_s);
+#endif
+
 }  // namespace ov

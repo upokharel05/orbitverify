@@ -18,11 +18,16 @@ services:
       context: .
       dockerfile: fsw/Dockerfile
       target: runtime
+      args:
+        # OFF = flight-like build. System tests: OV_TEST_HOOKS=ON docker compose up --build
+        OV_TEST_HOOKS: ${OV_TEST_HOOKS:-OFF}
     environment:
       <<: *speed
       OV_SIM_HOST: sim # where ACTUATOR/TELEMETRY/EVENT go (udp 5002)
     # Receives SENSOR/COMMAND on udp 5001; 5003 test hooks (OV_TEST_HOOKS builds only).
     depends_on: [sim]
+    ports:
+      - "5003:5003/udp"  # test hook port; nothing listens unless built with OV_TEST_HOOKS=ON
     init: true         # forward Ctrl-C/stop signals properly to the binary
 
   sim:
@@ -36,10 +41,14 @@ services:
       # Optional: log every fsw packet + truth as JSON lines, e.g.
       #   OV_FSW_LOG=/app/results/fsw_rx.jsonl docker compose up
       OV_FSW_LOG: ${OV_FSW_LOG:-}
+      # Where radio downlink (6001) and EGSE (6003) copies go. The ground
+      # segment arrives in Phase 8; until then nothing listens and that's fine.
+      OV_GROUND_HOST: ${OV_GROUND_HOST:-ground}
     volumes:
       - ./results:/app/results
     ports:
-      - "8100:8100"    # sim control API, used by tests and the ground segment
+      - "8100:8100"      # sim control API, used by tests and the ground segment
+      - "6002:6002/udp"  # radio uplink: ground COMMANDs (reach the fsw only during passes)
     # Receives fsw output on udp 5002 (inside the compose network).
 
   # ---- tools profile: not started by a plain `docker compose up` ---------------

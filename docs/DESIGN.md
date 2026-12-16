@@ -162,6 +162,8 @@ Tune the constants so that: sunlight equilibrium ≈ **25°C**; a 35-minute ecli
 
 All periods are in **satellite seconds**. Real period = `period_sat / speed_factor` (speed comes from the `OV_SPEED` env var at startup, default 60).
 
+**Lock-step scheduling (owner-approved, Phase 3):** `SensorTask` polls the HAL every RTOS tick and, when a SENSOR with a new `sat_time` arrives, wakes every 1 s task with a FreeRTOS task notification. Each 1 s task also has a stale timeout (3 sat-s at the current speed) so the system keeps running if sensor data stops. All timing logic uses elapsed `sat_time`, never cycle counts.
+
 | Priority (high→low) | Task | Period | Job |
 |---|---|---|---|
 | 7 | `WatchdogTask` | 1 s | Each task must "check in" each period; on 3 missed check-ins → restart the task (§5.6) |
@@ -225,7 +227,7 @@ Two implementations, chosen by CMake option `OV_TARGET=sim|stm32`:
 - **Persistence:** a condition must hold continuously for N satellite seconds before it counts
 - **Hysteresis:** separate set and clear thresholds
 - **Tiered escalation:** gentlest response first; SAFE as the last resort
-- Every detection, response and clear → an EVENT packet + fault counter + fault log (in-memory ring buffer of 32 entries, included in telemetry)
+- Every detection, response and clear → an EVENT packet + fault counter + fault log (in-memory ring buffer of 32 entries). The fault log is **not** sent in TELEMETRY (it would exceed 2048 bytes); the ground rebuilds it from the EVENT packets (owner decision, Phase 3).
 
 ### 5.2 Fault table
 
@@ -347,6 +349,7 @@ The canonical list is `requirements/requirements.yaml`. Every system test is tag
 - `sat_time` starts at 0 = epoch `2027-01-01T00:00:00Z`
 - The main loop steps **1 satellite second** per tick; real sleep per tick = `1 / speed_factor`
 - Speed: default **60x**; tests use up to **600x**. If 600x proves flaky with the POSIX port, use **300x** and document it.
+- **Measured (Phase 4): 600x is too fast for the FreeRTOS POSIX port on the dev host.** A sat-second is then 1.7 ms, under 2 RTOS ticks, and the 11 tasks can't all be scheduled inside it: the watchdog restarts healthy low-priority tasks and the sim only reaches ~440x. At 300x: 0 false restarts. **System tests therefore run at <= 300x.** The `/speed` API still accepts 1-600.
 - The flight software never reads the wall clock for logic; it uses `sat_time` from SENSOR packets.
 
 ### 8.2 Orbit

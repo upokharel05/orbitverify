@@ -476,6 +476,30 @@ bool decode_command(const char* json, std::size_t len, CommandFrame& out) {
     return true;
 }
 
+#ifdef OV_TEST_HOOKS
+bool decode_freeze_hook(const char* json, std::size_t len, char* task, std::size_t task_cap,
+                        double& duration_s) {
+    Parsed p;
+    if (task == nullptr || task_cap == 0 || !parse(json, len, p)) return false;
+    bool is_freeze = false, has_task = false, has_dur = false;
+    double dur = 0.0;
+    const bool ok = for_each_member(p, [&](const jsmntok_t& key, int v) {
+        const jsmntok_t& val = p.tok[v];
+        if (key_is(p, key, "hook")) {
+            is_freeze = val.type == JSMN_STRING && tok_len(val) == 11 &&
+                        std::memcmp(p.js + val.start, "freeze_task", 11) == 0;
+            return true;
+        }
+        if (key_is(p, key, "task")) return (has_task = get_string(p, val, task, task_cap));
+        if (key_is(p, key, "duration_s")) return (has_dur = get_number(p, val, dur));
+        return true;
+    });
+    if (!ok || !is_freeze || !has_task || !has_dur || !(dur > 0.0)) return false;
+    duration_s = dur;
+    return true;
+}
+#endif
+
 std::size_t encode_actuator(const ActuatorFrame& f, char* buf, std::size_t cap) {
     if (!header_ok(f.hdr, PacketType::Actuator)) return 0;
     JsonWriter w(buf, cap);

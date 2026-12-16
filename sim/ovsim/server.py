@@ -1,13 +1,15 @@
-"""Simulator runtime: clock, UDP link to the flight software, HTTP control API.
+"""Simulator runtime: clock, UDP links, HTTP control API.
 
 Everything runs in ONE asyncio event loop (one thread):
   * the clock task: send SENSOR, sleep 1/speed, step truth by 1 sat-second
-  * the UDP protocol: receives fsw packets on port 5002
-  * the FastAPI app (served by uvicorn on 8100): /health /state /scenario/reset /speed
+  * FswLink   udp :5002  fsw output -> truth (ACTUATOR), /recording,
+                         EGSE copy to ground:6003 (always), radio copy to ground:6001 (in contact)
+  * GroundLink udp :6002 ground COMMANDs -> fsw:5001, only while the radio link is up
+  * the FastAPI app (uvicorn, :8100): /health /state /scenario/reset /speed /faults /recording
 
 All handlers are `async def`, so they run on that same loop, never in a
 thread pool. That means no locks: a reset can only happen *between* ticks,
-never in the middle of one.
+never in the middle of one. The radio rules themselves live in sim.py.
 """
 
 from __future__ import annotations
@@ -17,57 +19,92 @@ import json
 import logging
 import os
 import socket
+from typing import Any
 
 import ovinterfaces as ovi
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .sim import MAX_SPEED, MIN_SPEED, Simulator
+from .sim import FAULTS, MAX_SPEED, MIN_SPEED, FaultError, Simulator
 
 log = logging.getLogger("ovsim")
 
 STATUS_LOG_EVERY_S = 600       # one status line per 10 sat-minutes
-RESOLVE_RETRY_REAL_S = 5.0     # how often to retry looking up the fsw host
+RESOLVE_RETRY_REAL_S = 5.0     # how often to retry looking up a host
+
+
+def tagged(packet: dict[str, Any], link: str) -> bytes:
+    """Copy of a packet with "link" set (DESIGN.md §2 rule 4), compact JSON."""
+    return json.dumps({**packet, "link": link}, separators=(",", ":")).encode()
+
+
+class Resolver:
+    """Keeps one hostname resolved in the background. Never blocks the clock on
+    DNS; a container that starts later (or restarts with a new IP) is picked up."""
+
+    def __init__(self, label: str, host: str, port: int) -> None:
+        self.label, self.host, self.port = label, host, port
+        self.addr: tuple[str, int] | None = None
+
+    async def run(self) -> None:
+        loop = asyncio.get_running_loop()
+        warned = False
+        while True:
+            try:
+                info = await loop.getaddrinfo(self.host, self.port, family=socket.AF_INET,
+                                              type=socket.SOCK_DGRAM)
+                addr = info[0][4]
+                if addr != self.addr:
+                    log.info("%s: %s -> %s:%d", self.label, self.host, *addr)
+                self.addr = addr
+                await asyncio.sleep(30.0)
+            except OSError:
+                if not warned:
+                    log.warning("%s: host %r not found (yet); retrying quietly", self.label, self.host)
+                    warned = True
+                self.addr = None
+                await asyncio.sleep(RESOLVE_RETRY_REAL_S)
 
 
 class FswLink(asyncio.DatagramProtocol):
-    """UDP socket bound to 5002: receives fsw output, also sends SENSOR to the fsw.
+    """UDP :5002. Receives fsw output; the same socket sends SENSOR and uplinked
+    COMMANDs to the fsw, and the EGSE/radio copies to the ground.
 
-    If OV_FSW_LOG is set, every valid fsw packet is appended to that file as one
-    JSON line, together with the simulator's truth at the moment it arrived
-    (dev/analysis aid; the test-facing /recording API comes in Phase 4).
+    If OV_FSW_LOG is set, every valid fsw packet is also appended to that file
+    as one JSON line with the simulator's truth at that moment (analysis aid:
+    tools/analyze_fsw_log.py).
     """
 
-    def __init__(self, sim: Simulator) -> None:
+    def __init__(self, sim: Simulator, fsw: Resolver, egse: Resolver, radio: Resolver) -> None:
         self.sim = sim
+        self.fsw, self.egse, self.radio = fsw, egse, radio
         self.transport: asyncio.DatagramTransport | None = None
         self._bad_logged = 0
         path = os.environ.get("OV_FSW_LOG")
         if path:
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         # A big buffer, flushed by the clock every status line. Line buffering
-        # (one write() per packet) is far too slow on a Docker Desktop bind
-        # mount: it dropped the sim from 575x to ~430x.
+        # (one write() per packet) is far too slow on a Docker Desktop bind mount.
         self._log_file = open(path, "a", encoding="utf-8", buffering=65536) if path else None
         if self._log_file:
             log.info("logging fsw packets to %s", path)
+
+    def send(self, data: bytes, target: Resolver) -> None:
+        if self.transport is not None and target.addr is not None:
+            self.transport.sendto(data, target.addr)
 
     def flush_log(self) -> None:
         if self._log_file:
             self._log_file.flush()
 
-    def _record(self, packet: dict) -> None:
+    def _log_line(self, packet: dict) -> None:
         s = self.sim
         o = s.orbit.state(s.sat_time)
         line = {
             "rx_sat_time": s.sat_time,
-            "truth": {
-                "in_sunlight": o.in_sunlight,
-                "battery_pct": round(s.battery.pct, 3),
-                "temp_c": round(s.thermal.temp_c, 3),
-                "heater_on": s.actuators.heater_on,
-            },
+            "truth": {"in_sunlight": o.in_sunlight, "battery_pct": round(s.battery.pct, 3),
+                      "temp_c": round(s.thermal.temp_c, 3), "heater_on": s.actuators.heater_on},
             "pkt": packet,
         }
         self._log_file.write(json.dumps(line, separators=(",", ":")) + "\n")
@@ -84,63 +121,63 @@ class FswLink(asyncio.DatagramProtocol):
                 self._bad_logged += 1
                 log.warning("rejected packet from %s: %s", addr, exc)
             return
-        self.sim.handle_fsw_packet(packet)
+        over_radio = self.sim.handle_fsw_packet(packet)
+        self.send(tagged(packet, "egse"), self.egse)       # lab test port: always
+        if over_radio:
+            self.send(tagged(packet, "radio"), self.radio)  # real radio: only in contact
         if self._log_file:
-            self._record(packet)
+            self._log_line(packet)
 
     def error_received(self, exc: Exception) -> None:
-        # ICMP "port unreachable" when the fsw isn't listening yet: expected, ignore.
+        # ICMP "port unreachable" when a peer isn't listening yet: expected, ignore.
         log.debug("udp error: %s", exc)
+
+
+class GroundLink(asyncio.DatagramProtocol):
+    """UDP :6002. COMMANDs from the ground. Forwarded to the fsw only while the
+    radio link is up (pass + fsw radio on + no comms_blackout); otherwise lost,
+    like a real uplink."""
+
+    def __init__(self, sim: Simulator, fsw_link: FswLink) -> None:
+        self.sim = sim
+        self.fsw_link = fsw_link
+
+    def datagram_received(self, data: bytes, addr) -> None:
+        try:
+            packet = ovi.decode(data)
+        except ovi.PacketError as exc:
+            log.warning("uplink: rejected packet from %s: %s", addr, exc)
+            return
+        if packet["type"] != "COMMAND":
+            log.warning("uplink: ignoring %s packet from %s", packet["type"], addr)
+            return
+        if self.sim.handle_uplink(packet):
+            self.fsw_link.send(data, self.fsw_link.fsw)  # unchanged bytes, as received
 
 
 class Clock:
     """Drives satellite time: 1 tick = 1 sat-second = 1/speed real seconds."""
 
-    def __init__(self, sim: Simulator, link: FswLink, fsw_host: str, fsw_port: int) -> None:
+    def __init__(self, sim: Simulator, link: FswLink) -> None:
         self.sim = sim
         self.link = link
-        self.fsw_host = fsw_host
-        self.fsw_port = fsw_port
-        self.fsw_addr: tuple[str, int] | None = None
         self.generation = 0  # bumped on reset so an in-flight tick is discarded
 
     def on_reset(self) -> None:
         self.generation += 1
-
-    async def resolve_fsw(self) -> None:
-        """Look up the fsw container's address once, and again whenever it fails
-        (the container may start after us). Never block the clock on DNS."""
-        loop = asyncio.get_running_loop()
-        warned = False
-        while True:
-            try:
-                info = await loop.getaddrinfo(self.fsw_host, self.fsw_port,
-                                              family=socket.AF_INET, type=socket.SOCK_DGRAM)
-                addr = info[0][4]
-                if addr != self.fsw_addr:
-                    log.info("sending SENSOR to %s (%s:%d)", self.fsw_host, *addr)
-                self.fsw_addr = addr
-                await asyncio.sleep(30.0)  # re-check: a restarted container may get a new IP
-            except OSError:
-                if not warned:
-                    log.warning("fsw host %r not found yet; time keeps running, retrying",
-                                self.fsw_host)
-                    warned = True
-                await asyncio.sleep(RESOLVE_RETRY_REAL_S)
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         deadline = loop.time()
         while True:
             gen = self.generation
-            packet = self.sim.sensor_packet()
-            if self.fsw_addr is not None and self.link.transport is not None:
-                self.link.transport.sendto(ovi.encode(packet), self.fsw_addr)
+            self.link.send(ovi.encode(self.sim.sensor_packet()), self.link.fsw)
 
             # Fixed-rate schedule: aim at absolute deadlines so timing errors
             # don't accumulate. If we fall far behind (e.g. a pause), resync
             # instead of sprinting to catch up.
-            deadline += 1.0 / self.sim.speed_factor
+            period = 1.0 / self.sim.speed_factor
+            deadline += period
             delay = deadline - loop.time()
             if delay < -1.0:
                 deadline = loop.time()
@@ -161,11 +198,12 @@ class Clock:
         fsw = ("fsw: -" if tm is None else
                f"fsw: {tm['mode']} batt={tm['battery_pct']:.1f}% "
                f"T={tm['temp_trusted_c'] if tm['temp_trusted_c'] is None else round(tm['temp_trusted_c'], 1)}C "
-               f"heater={'ON' if tm['heater_on'] else 'off'}")
-        log.info("t=%6d  truth: batt=%5.1f%% temp=%6.2fC %-6s pass=%-9s | %s",
+               f"heater={'ON' if tm['heater_on'] else 'off'} faults={tm['active_faults'] or '-'}")
+        log.info("t=%6d  truth: batt=%5.1f%% temp=%6.2fC %-6s pass=%-9s %s| %s",
                  s.sat_time, s.battery.pct, s.thermal.temp_c,
                  "SUN" if o["in_sunlight"] else "SHADOW",
-                 ",".join(o["stations_in_view"]) or "-", fsw)
+                 ",".join(o["stations_in_view"]) or "-",
+                 f"inject={list(s.faults)} " if s.faults else "", fsw)
 
 
 # ---- HTTP API (DESIGN.md §6.8) -------------------------------------------------
@@ -180,8 +218,13 @@ class SpeedRequest(BaseModel):
     factor: float = Field(ge=MIN_SPEED, le=MAX_SPEED)
 
 
+class FaultRequest(BaseModel):
+    fault: str = Field(description=f"one of: {', '.join(FAULTS)}")
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
 def create_app(sim: Simulator, clock: Clock) -> FastAPI:
-    app = FastAPI(title="OV-1 simulator control API", version="0.2.0")
+    app = FastAPI(title="OV-1 simulator control API", version="0.4.0")
 
     @app.get("/health")
     async def health() -> dict:
@@ -208,19 +251,51 @@ def create_app(sim: Simulator, clock: Clock) -> FastAPI:
         log.info("speed factor -> %g", req.factor)
         return {"speed_factor": sim.speed_factor}
 
+    @app.post("/faults")
+    async def inject(req: FaultRequest) -> dict:
+        try:
+            params = sim.inject_fault(req.fault, req.params)
+        except FaultError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        log.info("FAULT INJECTED at t=%d: %s %s", sim.sat_time, req.fault, params)
+        return {"fault": req.fault, "params": params, "sat_time": sim.sat_time}
+
+    @app.delete("/faults/{fault}")
+    async def clear(fault: str) -> dict:
+        try:
+            sim.clear_fault(fault)
+        except FaultError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        log.info("FAULT CLEARED at t=%d: %s", sim.sat_time, fault)
+        return {"cleared": fault, "sat_time": sim.sat_time}
+
+    @app.get("/recording")
+    async def recording(since_seq: int = Query(0, ge=0),
+                        limit: int = Query(5000, ge=1, le=50000),
+                        types: str = Query("", description="comma-separated packet types")) -> dict:
+        wanted = {t for t in types.split(",") if t} or None
+        return sim.get_recording(since_seq, limit, wanted)
+
     return app
 
 
 async def serve(sim: Simulator) -> None:
     net = sim.cfg.network
     loop = asyncio.get_running_loop()
-    link = FswLink(sim)
+    fsw = Resolver("fsw", net.fsw_host, net.fsw_sensor_port)
+    egse = Resolver("ground EGSE", net.ground_host, net.egse_port)
+    radio = Resolver("ground radio", net.ground_host, net.downlink_port)
+
+    link = FswLink(sim, fsw, egse, radio)
     await loop.create_datagram_endpoint(lambda: link, local_addr=("0.0.0.0", net.sim_rx_port))
-    clock = Clock(sim, link, net.fsw_host, net.fsw_sensor_port)
+    await loop.create_datagram_endpoint(lambda: GroundLink(sim, link),
+                                        local_addr=("0.0.0.0", net.uplink_port))
+    clock = Clock(sim, link)
 
     config = uvicorn.Config(create_app(sim, clock), host="0.0.0.0", port=net.http_port,
                             log_level="warning")
     server = uvicorn.Server(config)
-    log.info("HTTP control API on :%d, receiving fsw packets on udp :%d",
-             net.http_port, net.sim_rx_port)
-    await asyncio.gather(server.serve(), clock.run(), clock.resolve_fsw())
+    log.info("HTTP API :%d | fsw rx udp :%d | ground uplink udp :%d | to ground %s:%d (radio), :%d (egse)",
+             net.http_port, net.sim_rx_port, net.uplink_port, net.ground_host,
+             net.downlink_port, net.egse_port)
+    await asyncio.gather(server.serve(), clock.run(), fsw.run(), egse.run(), radio.run())

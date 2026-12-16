@@ -30,6 +30,7 @@ void run(void* /*params*/) {
     double last_sent_sat_time = -1.0;
     for (;;) {
         rtos::wait_for_sat_second();
+        cycle_start(TaskId::Telemetry);
         send_events();  // events go out even when time is stale
 
         SystemState s;

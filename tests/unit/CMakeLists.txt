@@ -22,6 +22,7 @@ add_executable(ov_unit_tests
   test_packets.cpp
   test_json_codec.cpp
   test_flight_logic.cpp
+  test_fdir.cpp
 )
 target_include_directories(ov_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(ov_unit_tests SYSTEM PRIVATE ${OV_REPO_ROOT}/fsw/third_party/jsmn)

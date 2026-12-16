@@ -54,6 +54,8 @@ add_library(ov_core STATIC
   core/control_laws.cpp
   core/telemetry_builder.cpp
   core/events.cpp
+  core/fdir.cpp
+  core/commands.cpp
 )
 target_include_directories(ov_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(ov_core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/jsmn)
@@ -66,16 +68,35 @@ add_executable(ov1_fsw
   main.cpp
   tasks/rtos.cpp
   tasks/tasks.cpp
-  tasks/sensor_task.cpp
+  tasks/watchdog_task.cpp
+  tasks/fault_mgr_task.cpp
+  tasks/cmd_handler_task.cpp
   tasks/mode_mgr_task.cpp
+  tasks/sensor_task.cpp
   tasks/eps_task.cpp
   tasks/tcs_task.cpp
   tasks/adcs_task.cpp
+  tasks/payload_task.cpp
+  tasks/comms_task.cpp
   tasks/telemetry_task.cpp
   hal/${OV_TARGET}/hal_${OV_TARGET}.cpp
 )
 target_include_directories(ov1_fsw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ov1_fsw PRIVATE ov_flight_flags ov_core freertos_kernel)
+
+# ---------------------------------------------------------------------------
+# Test hooks (DESIGN.md §5.6): ONLY for system-test builds of the sim target.
+# OFF by default; the code doesn't exist in normal or STM32 binaries.
+# ---------------------------------------------------------------------------
+option(OV_TEST_HOOKS "Build the UDP 5003 freeze-task test hook (system tests only)" OFF)
+if(OV_TEST_HOOKS)
+  if(NOT OV_TARGET STREQUAL "sim")
+    message(FATAL_ERROR "OV_TEST_HOOKS is only allowed for OV_TARGET=sim")
+  endif()
+  message(WARNING "OV_TEST_HOOKS=ON: this is a TEST build, not a flight build")
+  target_compile_definitions(ov_core PUBLIC OV_TEST_HOOKS)
+  target_sources(ov1_fsw PRIVATE tasks/test_hooks.cpp)
+endif()
 
 # ---------------------------------------------------------------------------
 # Unit tests (host only; need GoogleTest + Python, see tests/unit/CMakeLists.txt).
