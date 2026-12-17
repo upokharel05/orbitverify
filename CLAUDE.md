@@ -43,6 +43,7 @@ You are building **OrbitVerify**: flight software for a simulated 3U CubeSat (OV
 docker compose up --build                 # full stack
 docker compose run --rm --build fsw-build ctest   # unit tests (C++ + schema checks + Python helper); --build so edits are picked up
 docker compose run --rm --build sim-test          # simulator unit tests (pytest, no network)
+MSYS_NO_PATHCONV=1 docker compose run --rm --build fsw-build sh /src/tools/coverage.sh   # fsw/core coverage -> results/coverage/index.html
 docker compose run --rm sim python -m ovsim.passes --hours 48   # pass/contact-gap + eclipse report (all stations; --stations Davis to filter)
 curl localhost:8100/state                         # simulator truth (stack running)
 curl -X POST localhost:8100/speed -H 'content-type: application/json' -d '{"factor":600}'

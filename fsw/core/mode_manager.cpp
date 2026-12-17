@@ -48,8 +48,14 @@ ModeTransition ModeManager::step(const ModeInputs& in) {
                                          : go(Mode::Safe, "SELF_CHECK_FAIL");
 
         case Mode::Safe:
-            // Only an accepted RESUME_NORMAL leaves SAFE (REQ-MODE-002).
-            return in.req_resume ? go(Mode::Normal, "RESUME_NORMAL") : ModeTransition{};
+            // Only an accepted RESUME_NORMAL leaves SAFE (REQ-MODE-002), and
+            // not if a new SAFE request arrived in the same cycle: SAFE beats
+            // everything, and FDIR's request is edge-triggered, so resuming
+            // here would silently lose it (found by the Phase 5 mode table).
+            if (in.req_resume && !in.req_safe_fdir && !in.req_safe_cmd) {
+                return go(Mode::Normal, "RESUME_NORMAL");
+            }
+            return {};
 
         case Mode::Normal:
             // DOWNLINK before IMAGING (priority rule).

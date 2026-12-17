@@ -8,9 +8,10 @@ FROM debian:bookworm-slim AS build
 
 # libgtest-dev: GoogleTest (BSD-3), prebuilt by Debian.
 # python3 + venv: for the schema check and Python helper tests run by ctest.
+# lcov (GPL-2.0): coverage reports from gcov data (tools/coverage.sh).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential cmake libgtest-dev python3 python3-venv \
+      build-essential cmake libgtest-dev python3 python3-venv lcov \
  && rm -rf /var/lib/apt/lists/*
 
 # Pinned Python packages in a venv (Debian forbids pip into the system Python).
@@ -26,6 +27,7 @@ ARG OV_TEST_HOOKS=OFF
 WORKDIR /src
 COPY interfaces/ interfaces/
 COPY tests/unit/ tests/unit/
+COPY tools/coverage.sh tools/coverage.sh
 COPY fsw/ fsw/
 
 RUN cmake -S fsw -B build -DOV_TARGET=sim -DCMAKE_BUILD_TYPE=Release -DOV_TEST_HOOKS=${OV_TEST_HOOKS} \

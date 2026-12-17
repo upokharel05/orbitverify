@@ -61,6 +61,15 @@ target_include_directories(ov_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(ov_core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/jsmn)
 target_link_libraries(ov_core PRIVATE ov_flight_flags)
 
+# Coverage (DESIGN.md §10): instrument the pure flight logic with gcov.
+# Only ov_core is measured: tasks/ and hal/ need the RTOS and the network, so
+# the system tests (Phase 6) cover them, not the unit tests.
+option(OV_COVERAGE "Instrument ov_core for gcov coverage" OFF)
+if(OV_COVERAGE)
+  target_compile_options(ov_core PRIVATE --coverage -O0 -g)
+  target_link_options(ov_core PUBLIC --coverage)  # propagates to the test binary
+endif()
+
 # ---------------------------------------------------------------------------
 # Flight software executable: tasks (FreeRTOS) + HAL for the chosen target.
 # ---------------------------------------------------------------------------

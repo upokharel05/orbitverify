@@ -19,6 +19,7 @@ Every tool in this project is **open source** or used under an **official free l
 | FreeRTOS kernel | RTOS | MIT |
 | jsmn | Zero-allocation JSON tokenizer for flight software | MIT |
 | GoogleTest | Unit tests | BSD-3 |
+| lcov (with gcc's gcov) | Unit-test coverage report | GPL-2.0 (tool only; not linked into anything) |
 | Python, pytest, FastAPI | Sim, tests, backend | Open source |
 | jsonschema, referencing | Python packet validation against `interfaces/*.schema.json` (reference validator, error messages) | MIT |
 | jsonschema-rs | Fast validation of the same schemas (~300x faster; needed at 600x sim speed) | MIT |

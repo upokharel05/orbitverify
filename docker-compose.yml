@@ -57,6 +57,8 @@ services:
       context: .
       dockerfile: fsw/Dockerfile
       target: build
+    volumes:
+      - ./results:/src/results   # coverage report lands in results/coverage/
     profiles: ["tools"]
 
   sim-test:

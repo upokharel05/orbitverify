@@ -675,3 +675,41 @@ TEST(EncodeAck, RejectedWithoutReasonIsRefused) {
     a.cmd_seq = -1;
     EXPECT_EQ(encode_command_ack(a, buf, sizeof(buf)), 0u);
 }
+
+// =============================================================================
+// Robustness edges (Phase 5, found by coverage)
+// =============================================================================
+
+TEST(EncodeRobustness, BiggerBufferStillCapsAt2048Bytes) {
+    // A caller with a big buffer must still never get a packet over the limit.
+    static char big[4096];
+    TelemetryFrame t = nominal_telemetry();
+    const size_t n = encode_telemetry(t, big, sizeof(big));
+    ASSERT_GT(n, 0u);
+    EXPECT_LE(n, kMaxPacketBytes);
+}
+
+TEST(EncodeRobustness, AbsurdlyLargeNumberFailsCleanly) {
+    char buf[kMaxPacketBytes + 1];
+    ActuatorFrame a;
+    a.hdr.sat_time = 1e300;  // finite, but would print as a 300-digit number
+    EXPECT_EQ(encode_actuator(a, buf, sizeof(buf)), 0u);
+}
+
+TEST(EncodeRobustness, CorruptEventDatumKindIsRefused) {
+    char buf[kMaxPacketBytes + 1];
+    EventFrame e;
+    std::strcpy(e.event_id, "X");
+    set_datum(e.data[0], "k");
+    e.data[0].kind = static_cast<EventDatum::Kind>(9);  // memory corruption / bad cast
+    e.data_count = 1;
+    EXPECT_EQ(encode_event(e, buf, sizeof(buf)), 0u);
+}
+
+TEST(DecodeCommand, RejectsBadHeaderFields) {
+    for (const auto& kv : std::vector<std::pair<std::string, std::string>>{
+             {"seq", "16384"}, {"seq", "-1"}, {"sat_time", "-1"}, {"type", "5"}}) {
+        EXPECT_FALSE(command_ok(to_json(with(command_fields(), kv.first, kv.second))))
+            << "accepted " << kv.first << "=" << kv.second;
+    }
+}

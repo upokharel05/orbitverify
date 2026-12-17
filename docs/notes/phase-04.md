@@ -80,6 +80,8 @@ t=   52565  INFO  MODE_CHANGE              SAFE -> NORMAL
 
 ## ⚠️ Interpretations for the owner to confirm
 
+> **Update (Phase 5 start):** the owner confirmed all of these, including #6 (the watchdog's RTOS-tick pacing).
+
 DESIGN §5.2 / §6 leave these open. Each was implemented the way listed, and is easy to change.
 
 | # | Question | What I did | Why |

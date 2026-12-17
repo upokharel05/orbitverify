@@ -23,6 +23,8 @@ add_executable(ov_unit_tests
   test_json_codec.cpp
   test_flight_logic.cpp
   test_fdir.cpp
+  test_fdir_monitors.cpp
+  test_mode_commands.cpp
 )
 target_include_directories(ov_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(ov_unit_tests SYSTEM PRIVATE ${OV_REPO_ROOT}/fsw/third_party/jsmn)
@@ -32,6 +34,11 @@ target_compile_definitions(ov_unit_tests PRIVATE
   OV_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
   OV_ENCODED_DIR="${OV_ENCODED_DIR}")
 target_link_libraries(ov_unit_tests PRIVATE ov_core GTest::gtest_main)
+if(OV_COVERAGE)
+  # Instrument the tests too, so header-only logic (e.g. persistence.h) that is
+  # inlined into test code is counted.
+  target_compile_options(ov_unit_tests PRIVATE --coverage -O0)
+endif()
 
 add_test(NAME encoded_dir_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${OV_ENCODED_DIR})
 set_tests_properties(encoded_dir_clean PROPERTIES FIXTURES_SETUP encoded_clean)

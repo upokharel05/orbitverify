@@ -4,6 +4,8 @@
 // No FreeRTOS, no network: the logic is pure functions and small classes.
 #include <gtest/gtest.h>
 
+#include "requirement.h"
+
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -45,6 +47,7 @@ TEST(ModeManager, WaitsInStartupUntilFirstSensorPacket) {
 }
 
 TEST(ModeManager, SelfCheckPassGoesToNormalOnFirstCycle) {
+    OV_REQUIREMENT("REQ-MODE-001");
     ModeManager mm;
     const ModeTransition t = mm.step(healthy());
     EXPECT_TRUE(t.changed);
@@ -85,6 +88,7 @@ TEST(ModeManager, SelfCheckBoundaries) {
 // ============================================================================
 
 TEST(Tcs, VoteUsesMeanOfHealthySensors) {
+    OV_REQUIREMENT("REQ-SEN-001");
     TempVote v = vote_temperature(10.0f, true, 12.0f, true);
     EXPECT_TRUE(v.valid);
     EXPECT_FLOAT_EQ(v.trusted_c, 11.0f);
@@ -101,6 +105,7 @@ TEST(Tcs, VoteUsesMeanOfHealthySensors) {
 }
 
 TEST(Tcs, HeaterHysteresisOnBelow0OffAbove5) {
+    OV_REQUIREMENT("REQ-THM-001");
     auto at = [](float t) { return TempVote{true, t}; };
     // Cooling through the band: stays off until strictly below 0.
     EXPECT_FALSE(heater_command(false, at(3.0f)));
@@ -113,6 +118,7 @@ TEST(Tcs, HeaterHysteresisOnBelow0OffAbove5) {
 }
 
 TEST(Tcs, HeaterDoesNotChatterOnNoise) {
+    OV_REQUIREMENT("REQ-THM-001");
     // Noisy readings around 0 C (sigma ~0.2 C): after switching on, the heater
     // must stay on and not flip every second.
     bool heater = false;

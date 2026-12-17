@@ -173,7 +173,10 @@ void FaultManager::check_commands(const FdirInputs& in, FdirOutputs& out) {
             if (active(f)) clear_fault(f, in.now, "RESET_FAULTS: sensor re-check", out);
         }
         disagree_p_.reset();
-        if (active(FaultId::TempBlind)) clear_fault(FaultId::TempBlind, in.now, "RESET_FAULTS", out);
+        // F_TEMP_BLIND is NOT cleared here: check_temp_sensors() clears it once
+        // it sees a healthy sensor (§5.2 "RESET_FAULTS + a sensor healthy"). If
+        // both sensors are still dead they fail again in the same cycle, and
+        // BLIND simply stays active instead of flapping clear -> set.
     }
     if (in.resume_count != seen_resume_) {
         seen_resume_ = in.resume_count;

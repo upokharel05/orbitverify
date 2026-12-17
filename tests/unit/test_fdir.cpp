@@ -3,6 +3,8 @@
 // no FreeRTOS, no network. Phase 5 extends these.
 #include <gtest/gtest.h>
 
+#include "requirement.h"
+
 #include <cstring>
 #include <string>
 
@@ -144,6 +146,7 @@ TEST(FdirBattery, SafeRequestIsAnEdgeNotEveryCycle) {
 // ============================================================================
 
 TEST(FdirSensors, DeadSensorFailsInstantlyAndTheOtherIsUsed) {
+    OV_REQUIREMENT("REQ-SEN-001");
     FaultManager fm;
     FdirOutputs o = run(fm, 0, 0, [](FdirInputs& in) { in.temp2_c = -999.0f; });
     EXPECT_FALSE(o.temp_ok[1]);
@@ -154,6 +157,7 @@ TEST(FdirSensors, DeadSensorFailsInstantlyAndTheOtherIsUsed) {
 }
 
 TEST(FdirSensors, FrozenSensorDetectedWithin60s) {
+    OV_REQUIREMENT("REQ-SEN-001");
     FaultManager fm;
     double set_at = -1;
     run(fm, 0, 100, [](FdirInputs& in) {
@@ -322,6 +326,7 @@ TEST(Commands, NoopExecutesAndCountsAsContact) {
 }
 
 TEST(Commands, DuplicateAndOldSeqRejected) {
+    OV_REQUIREMENT("REQ-CMD-001");
     SystemState s;
     s.has_last_cmd = true;
     s.last_cmd_seq = 10;
@@ -335,6 +340,7 @@ TEST(Commands, DuplicateAndOldSeqRejected) {
 }
 
 TEST(Commands, UnknownRejectedWithReason) {
+    OV_REQUIREMENT("REQ-CMD-001");
     SystemState s;
     const CmdDecision d = decide_command(cmd(1, "SELF_DESTRUCT"), s);
     EXPECT_EQ(d.status, AckStatus::Rejected);
@@ -390,6 +396,7 @@ ModeManager in_mode(Mode target) {
 }  // namespace
 
 TEST(ModeMachine, ImagingNeedsEveryCondition) {
+    OV_REQUIREMENT("REQ-PAY-001");
     ModeInputs in = normal_inputs();
     in.over_target = true;
     EXPECT_TRUE(imaging_allowed(in));
@@ -445,6 +452,7 @@ TEST(ModeMachine, SafeFromAnyModeAndOnlyResumeLeaves) {
 // ============================================================================
 
 TEST(Payload, OneImageEvery30sAndWorstCaseStorage) {
+    OV_REQUIREMENT("REQ-PAY-001");
     PayloadLogic p;
     int requests = 0;
     uint32_t triggered = 0;
