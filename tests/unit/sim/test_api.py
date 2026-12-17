@@ -66,3 +66,8 @@ def test_recording_api(client):
     r = c.get("/recording", params={"since_seq": 1, "types": "TELEMETRY"}).json()
     assert [p["packet"]["i"] for p in r["packets"]] == [1, 2]
     assert r["next_seq"] == 3 and r["latest_seq"] == 4
+
+
+def test_state_reports_lockstep(client):
+    c, _, _ = client
+    assert c.get("/state").json()["lockstep"] == {"enabled": False, "engaged": False, "timeouts": 0}

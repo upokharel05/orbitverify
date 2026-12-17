@@ -67,6 +67,63 @@ class Resolver:
                 await asyncio.sleep(RESOLVE_RETRY_REAL_S)
 
 
+class LockStep:
+    """Lock-step co-simulation (DESIGN.md §8.1; owner decision, Phase 6).
+
+    Free-running sim time (the original model) advanced whether or not the
+    fsw got CPU time. A ~100 ms host stall then starved the fsw's low-priority
+    tasks for many sat-seconds, and its watchdog (correctly, by its rules)
+    restarted healthy tasks. In lock-step the clock sends SENSOR(t) and waits
+    for the fsw's TELEMETRY(t), which is the LAST thing the fsw does each cycle
+    (lowest-priority task), before stepping. Every sat-second is then fully
+    processed exactly once; a host stall just stretches real time.
+
+    If the fsw goes quiet (stopped, booting, a frozen task), each tick waits at
+    most `timeout_s`; after `max_misses` timeouts in a row the clock free-runs
+    until the fsw's telemetry comes back. The universe never stops for a dead fsw.
+    """
+
+    def __init__(self, enabled: bool, timeout_s: float, max_misses: int) -> None:
+        self.enabled = enabled
+        self.timeout_s = timeout_s
+        self.max_misses = max_misses
+        self.engaged = enabled      # currently waiting for the fsw?
+        self.timeouts = 0           # total, for /state
+        self._consecutive = 0
+        self._awaiting: int | None = None
+        self._event = asyncio.Event()
+
+    def arm(self, sat_time: int) -> None:
+        """Call BEFORE sending SENSOR(sat_time), so a fast reply can't be missed."""
+        self._awaiting = sat_time
+        self._event.clear()
+
+    def on_telemetry(self, sat_time: float) -> None:
+        if not self.enabled:
+            return
+        if not self.engaged:            # the fsw is back: lock on again
+            self.engaged = True
+            self._consecutive = 0
+        if self._awaiting is not None and sat_time >= self._awaiting:
+            self._event.set()
+
+    async def wait(self) -> None:
+        if not (self.enabled and self.engaged):
+            return
+        try:
+            await asyncio.wait_for(self._event.wait(), self.timeout_s)
+            self._consecutive = 0
+        except asyncio.TimeoutError:
+            self.timeouts += 1
+            self._consecutive += 1
+            if self._consecutive >= self.max_misses:
+                self.engaged = False     # fsw gone: free-run until it speaks again
+                log.info("lock-step: no fsw telemetry for %d ticks, free-running", self.max_misses)
+
+    def status(self) -> dict:
+        return {"enabled": self.enabled, "engaged": self.engaged, "timeouts": self.timeouts}
+
+
 class FswLink(asyncio.DatagramProtocol):
     """UDP :5002. Receives fsw output; the same socket sends SENSOR and uplinked
     COMMANDs to the fsw, and the EGSE/radio copies to the ground.
@@ -76,9 +133,11 @@ class FswLink(asyncio.DatagramProtocol):
     tools/analyze_fsw_log.py).
     """
 
-    def __init__(self, sim: Simulator, fsw: Resolver, egse: Resolver, radio: Resolver) -> None:
+    def __init__(self, sim: Simulator, fsw: Resolver, egse: Resolver, radio: Resolver,
+                 lockstep: LockStep | None = None) -> None:
         self.sim = sim
         self.fsw, self.egse, self.radio = fsw, egse, radio
+        self.lockstep = lockstep or LockStep(False, 0.0, 1)
         self.transport: asyncio.DatagramTransport | None = None
         self._bad_logged = 0
         path = os.environ.get("OV_FSW_LOG")
@@ -122,6 +181,8 @@ class FswLink(asyncio.DatagramProtocol):
                 log.warning("rejected packet from %s: %s", addr, exc)
             return
         over_radio = self.sim.handle_fsw_packet(packet)
+        if packet["type"] == "TELEMETRY":
+            self.lockstep.on_telemetry(packet["sat_time"])
         self.send(tagged(packet, "egse"), self.egse)       # lab test port: always
         if over_radio:
             self.send(tagged(packet, "radio"), self.radio)  # real radio: only in contact
@@ -171,11 +232,13 @@ class Clock:
         deadline = loop.time()
         while True:
             gen = self.generation
+            self.link.lockstep.arm(self.sim.sat_time)
             self.link.send(ovi.encode(self.sim.sensor_packet()), self.link.fsw)
+            await self.link.lockstep.wait()  # lock-step: the fsw has finished this sat-second
 
-            # Fixed-rate schedule: aim at absolute deadlines so timing errors
-            # don't accumulate. If we fall far behind (e.g. a pause), resync
-            # instead of sprinting to catch up.
+            # Pace to the speed factor (a MAXIMUM in lock-step). Absolute
+            # deadlines, so timing errors don't accumulate; if we fall far
+            # behind (a pause, a slow fsw), resync instead of sprinting.
             period = 1.0 / self.sim.speed_factor
             deadline += period
             delay = deadline - loop.time()
@@ -232,7 +295,7 @@ def create_app(sim: Simulator, clock: Clock) -> FastAPI:
 
     @app.get("/state")
     async def state() -> dict:
-        return sim.snapshot()
+        return {**sim.snapshot(), "lockstep": clock.link.lockstep.status()}
 
     @app.post("/scenario/reset")
     async def reset(req: ResetRequest) -> dict:
@@ -286,7 +349,9 @@ async def serve(sim: Simulator) -> None:
     egse = Resolver("ground EGSE", net.ground_host, net.egse_port)
     radio = Resolver("ground radio", net.ground_host, net.downlink_port)
 
-    link = FswLink(sim, fsw, egse, radio)
+    ls = sim.cfg.lockstep
+    lockstep = LockStep(ls.enabled, ls.timeout_s, ls.max_misses)
+    link = FswLink(sim, fsw, egse, radio, lockstep)
     await loop.create_datagram_endpoint(lambda: link, local_addr=("0.0.0.0", net.sim_rx_port))
     await loop.create_datagram_endpoint(lambda: GroundLink(sim, link),
                                         local_addr=("0.0.0.0", net.uplink_port))
@@ -298,4 +363,6 @@ async def serve(sim: Simulator) -> None:
     log.info("HTTP API :%d | fsw rx udp :%d | ground uplink udp :%d | to ground %s:%d (radio), :%d (egse)",
              net.http_port, net.sim_rx_port, net.uplink_port, net.ground_host,
              net.downlink_port, net.egse_port)
+    log.info("time: %s (max speed %gx)", "lock-step with the fsw" if ls.enabled else "free-running",
+             sim.speed_factor)
     await asyncio.gather(server.serve(), clock.run(), fsw.run(), egse.run(), radio.run())

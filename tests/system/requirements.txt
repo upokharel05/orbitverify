@@ -1,0 +1,3 @@
+# System-test runner dependencies (host side). Everything else is stdlib.
+# pytest: MIT (DESIGN.md section 0).
+pytest==8.3.3

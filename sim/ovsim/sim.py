@@ -106,8 +106,8 @@ class Simulator:
         unknown = set(p) - set(FAULTS[name])
         if unknown:
             raise FaultError(f"unknown parameter(s) for {name}: {', '.join(sorted(unknown))}")
-        if "sensor" in p and p["sensor"] not in (1, 2):
-            raise FaultError("sensor must be 1 or 2")
+        if "sensor" in p and p["sensor"] not in (1, 2, "both"):
+            raise FaultError('sensor must be 1, 2 or "both"')
         for k in ("watts", "delta_c"):
             if k in p and not (isinstance(p[k], (int, float)) and p[k] > 0):
                 raise FaultError(f"{k} must be a positive number")
@@ -140,11 +140,15 @@ class Simulator:
     def _sensor_reading(self, n: int, noisy_value: float) -> float:
         """Apply sensor faults to temperature sensor `n` (1 or 2)."""
         f = self.faults
-        if f.get("temp_sensor_dead", {}).get("sensor") == n:
+
+        def hits(fault: str) -> bool:  # does this fault affect sensor n?
+            return fault in f and f[fault]["sensor"] in (n, "both")
+
+        if hits("temp_sensor_dead"):
             return DEAD_SENSOR_C
-        if f.get("temp_sensor_stuck", {}).get("sensor") == n:
+        if hits("temp_sensor_stuck"):
             return f["temp_sensor_stuck"]["value_c"]
-        if f.get("temp_sensor_offset", {}).get("sensor") == n:
+        if hits("temp_sensor_offset"):
             return noisy_value + float(f["temp_sensor_offset"]["offset_c"])
         return noisy_value
 
@@ -297,6 +301,11 @@ class Simulator:
                 "capacity_mb": self.cfg.storage.capacity_mb,
                 "refused": self.storage.refused,
                 "downlinked_mb": round(self.storage.downlinked_mb, 3),
+                "taken_total": self.storage.next_id - 1,
+                # Truth about the latest images (id, when, over which target),
+                # so tests can check imaging rules (REQ-PAY-001).
+                "recent_images": [{"id": i.id, "sat_time": i.sat_time, "target": i.target}
+                                  for i in self.storage.images[-20:]],
             },
             "actuators": asdict(self.actuators),
             "faults": self.faults,

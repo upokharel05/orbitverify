@@ -74,8 +74,14 @@ bool post_mode_request(ModeRequest r) { return xQueueSend(g_modereq_q, &r, 0) ==
 bool take_mode_request(ModeRequest& out) { return xQueueReceive(g_modereq_q, &out, 0) == pdTRUE; }
 
 bool post_command(const CommandFrame& c) { return xQueueSend(g_cmd_q, &c, 0) == pdTRUE; }
-bool wait_command(CommandFrame& out, TickType_t timeout) {
-    return xQueueReceive(g_cmd_q, &out, timeout) == pdTRUE;
+bool take_command(CommandFrame& out) { return xQueueReceive(g_cmd_q, &out, 0) == pdTRUE; }
+
+void notify_task(TaskId id) {
+    const auto i = static_cast<std::size_t>(id);
+    if (i >= kTaskCount) return;
+    vTaskSuspendAll();  // same protection as notify_new_sat_second()
+    if (g_subscribers[i] != nullptr) xTaskNotifyGive(g_subscribers[i]);
+    (void)xTaskResumeAll();
 }
 
 void subscribe_sat_second(TaskId id, TaskHandle_t task) {

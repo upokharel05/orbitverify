@@ -93,6 +93,13 @@ class Actuators:
 
 
 @dataclass(frozen=True)
+class Lockstep:
+    enabled: bool
+    timeout_s: float
+    max_misses: int
+
+
+@dataclass(frozen=True)
 class SimConfig:
     epoch: datetime
     tle_file: Path
@@ -108,6 +115,7 @@ class SimConfig:
     storage: Storage
     noise: Noise
     default_actuators: Actuators
+    lockstep: Lockstep
 
 
 def load_config(path: str | Path) -> SimConfig:
@@ -156,4 +164,9 @@ def load_config(path: str | Path) -> SimConfig:
         ),
         noise=Noise(**raw["noise"]),
         default_actuators=Actuators(**raw["default_actuators"]),
+        lockstep=Lockstep(
+            enabled=bool(raw["lockstep"]["enabled"]) and os.environ.get("OV_LOCKSTEP", "1") != "0",
+            timeout_s=float(raw["lockstep"]["timeout_s"]),
+            max_misses=int(raw["lockstep"]["max_misses"]),
+        ),
     )

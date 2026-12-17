@@ -139,3 +139,22 @@ def test_recording_order_filter_and_reset(sim):
     assert sim.get_recording(since_seq=last)["packets"] == []
     sim.handle_fsw_packet({"type": "TELEMETRY"})
     assert sim.get_recording(since_seq=last)["packets"][0]["rec_seq"] == last + 1
+
+
+def test_sensor_fault_on_both_sensors(sim):
+    # REQ-SEN-002 needs both sensors dead at once.
+    sim.reset(seed=1)
+    sim.inject_fault("temp_sensor_dead", {"sensor": "both"})
+    p = sim.sensor_packet()
+    assert p["temp1_c"] == DEAD_SENSOR_C and p["temp2_c"] == DEAD_SENSOR_C
+    with pytest.raises(FaultError):
+        sim.inject_fault("temp_sensor_stuck", {"sensor": "all"})
+
+
+def test_snapshot_reports_image_truth(sim):
+    sim.reset(seed=1)
+    sim.handle_fsw_packet(actuator(take_image=True, camera_on=True))
+    st = sim.snapshot()["storage"]
+    assert st["taken_total"] == 1
+    assert st["recent_images"][0]["id"] == 1
+    assert "target" in st["recent_images"][0]

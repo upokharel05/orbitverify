@@ -16,7 +16,7 @@ struct TaskEntry {
 constexpr TaskEntry kTable[] = {
     {TaskId::Watchdog, start_watchdog_task, true},
     {TaskId::FaultMgr, start_fault_mgr_task, true},
-    {TaskId::CmdHandler, start_cmd_handler_task, false},  // event-driven (cmdQueue)
+    {TaskId::CmdHandler, start_cmd_handler_task, true},   // + woken at once when a command arrives
     {TaskId::ModeMgr, start_mode_mgr_task, true},
     {TaskId::Sensor, start_sensor_task, false},           // the clock source: polls
     {TaskId::Eps, start_eps_task, true},

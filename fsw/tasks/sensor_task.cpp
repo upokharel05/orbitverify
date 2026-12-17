@@ -28,9 +28,11 @@ void run(void* /*params*/) {
         const bool fresh = hal_get_sensors(f);  // also receives commands (same UDP port)
 
         CommandFrame c;
+        bool queued = false;
         for (int i = 0; i < kMaxCommandsPerPoll && hal_poll_command(c); ++i) {
-            rtos::post_command(c);  // CmdHandlerTask (priority 6) runs right after
+            queued = rtos::post_command(c) || queued;
         }
+        if (queued) rtos::notify_task(TaskId::CmdHandler);  // priority 6: runs right away
 
         // != rather than >: a scenario reset can move sat_time backwards, and
         // that is still a new sat-second (logic clamps negative time deltas).

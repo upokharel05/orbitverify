@@ -8,6 +8,16 @@ default_seed: 42
 default_speed: 60          # overridden by OV_SPEED env var
 cache_hours: 48            # orbit pre-computation window (DESIGN.md §8.2)
 
+# Lock-step co-simulation (DESIGN.md §8.1; owner decision, Phase 6): after
+# SENSOR(t), wait for the fsw's TELEMETRY(t) before stepping, so every
+# sat-second is fully processed however the host schedules the fsw. The speed
+# factor becomes a MAXIMUM. If the fsw goes quiet, step after timeout_s; after
+# max_misses timeouts in a row, free-run until its telemetry comes back.
+lockstep:
+  enabled: true            # OV_LOCKSTEP=0 -> free-running time
+  timeout_s: 0.5
+  max_misses: 3
+
 network:
   fsw_host: fsw            # docker compose service name; override with OV_FSW_HOST
   fsw_sensor_port: 5001    # sim -> fsw: SENSOR, COMMAND

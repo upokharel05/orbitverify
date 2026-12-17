@@ -52,9 +52,13 @@ OV_FSW_LOG=/app/results/fsw_rx.jsonl docker compose up --build -d
 python tools/analyze_fsw_log.py results/fsw_rx.jsonl
 OV_TEST_HOOKS=ON docker compose up --build -d     # test build: freeze-task hook on udp 5003 (never for flight)
 python tools/ovctl.py state | fault battery_drain watts=30 | clear battery_drain | cmd RESUME_NORMAL --wait-pass | events | wait-mode SAFE
-# Max reliable sim speed for tests on the POSIX port: 300x (DESIGN.md §8.1)
-pytest tests/system -v                    # system tests (stack running)
-pytest tests/system -m nightly            # 24 h mission run
+# Sim time is lock-stepped with the fsw (DESIGN.md §8.1): speed is a maximum; OV_LOCKSTEP=0 to free-run
+python -m venv .venv && .venv/Scripts/pip install -r tests/system/requirements.txt   # once (Linux: .venv/bin/)
+.venv/Scripts/python -m pytest -v                 # system tests: builds + starts the stack (OV_TEST_HOOKS=ON), ~6 min
+.venv/Scripts/python -m pytest -v --keep-stack --no-build   # faster re-runs against the running stack
+.venv/Scripts/python -m pytest tests/system/test_power.py -v # one file
+.venv/Scripts/python -m pytest -m nightly         # 24 h mission run (Phase 7)
+# results: results/run-<timestamp>.json (DESIGN §9.3) + results/junit-system.xml
 ```
 
 ## Environment notes

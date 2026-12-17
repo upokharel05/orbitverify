@@ -350,7 +350,7 @@ The canonical list is `requirements/requirements.yaml`. Every system test is tag
 - `sat_time` starts at 0 = epoch `2027-01-01T00:00:00Z`
 - The main loop steps **1 satellite second** per tick; real sleep per tick = `1 / speed_factor`
 - Speed: default **60x**; tests use up to **600x**. If 600x proves flaky with the POSIX port, use **300x** and document it.
-- **Measured (Phase 4): 600x is too fast for the FreeRTOS POSIX port on the dev host.** A sat-second is then 1.7 ms, under 2 RTOS ticks, and the 11 tasks can't all be scheduled inside it: the watchdog restarts healthy low-priority tasks and the sim only reaches ~440x. At 300x: 0 false restarts. **System tests therefore run at <= 300x.** The `/speed` API still accepts 1-600.
+- **Lock-step co-simulation (owner decision, Phase 6).** After sending SENSOR(t), the simulator waits for the fsw's TELEMETRY(t) (the last thing the fsw does each cycle) before stepping to t+1; the speed factor is a *maximum*. Every sat-second is then processed exactly once, however the host schedules the fsw. Without it, sim time free-ran and ~70-150 ms host stalls (Docker Desktop/WSL2) starved the fsw's low-priority tasks for many sat-seconds, so the watchdog restarted healthy tasks (Phase 4/6 findings). If the fsw goes quiet the clock steps after 0.5 s, and after 3 misses in a row it free-runs until the fsw's telemetry returns. Configurable in `sim/config.yaml` (`lockstep`) or with `OV_LOCKSTEP=0`. Measured: 300x set -> 299x achieved, 600x set -> ~500x achieved, 100 % telemetry coverage and 0 false watchdog restarts in both. System tests default to 600x (a maximum).
 - The flight software never reads the wall clock for logic; it uses `sat_time` from SENSOR packets.
 
 ### 8.2 Orbit

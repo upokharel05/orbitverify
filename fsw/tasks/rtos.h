@@ -42,7 +42,9 @@ bool post_mode_request(ModeRequest r);
 bool take_mode_request(ModeRequest& out);
 
 bool post_command(const CommandFrame& c);
-bool wait_command(CommandFrame& out, TickType_t timeout);  // CmdHandlerTask blocks here
+bool take_command(CommandFrame& out);  // non-blocking (CmdHandlerTask)
+// Wake one subscribed task now (SensorTask -> CmdHandlerTask when a command arrives).
+void notify_task(TaskId id);
 
 // ---- Sat-second scheduling ---------------------------------------------------
 // Register `task` (identified by `id`) for sat-second wake-ups. Called again
