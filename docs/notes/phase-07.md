@@ -33,7 +33,37 @@ nightly:    seed 20261217: 86400 sat-s flown in 182 s, 5 passed
 summary:    all 12 requirements ✅ PASS (see results/summary.md)
 ```
 
-**On GitHub:** pending the owner's go-ahead to push (filled in below).
+**On GitHub** (the owner approved pushing `main` and the demo branch):
+
+1. **Push → green.** `main` @ `a84d21d`, run [50219364926](https://github.com/upokharel05/orbitverify/actions/runs/50219364926): unit job ✅, system job ✅. (The first green run was `a67a387`: unit 2.5 min, system 5.6 min.)
+2. **Deliberately broken commit → red on the right requirement.** Branch `ci-demo/broken-threshold` changed only `kBattCritSetPct` 20 → 15. Run [50219385552](https://github.com/upokharel05/orbitverify/actions/runs/50219385552) failed, and the annotations name **only REQ-PWR-002**:
+   ```
+   == Build + unit tests + coverage: failure
+      [Requirement not verified] REQ-PWR-002: see the job summary table
+   == System tests (requirements): failure
+      [Requirement not verified] REQ-PWR-002: see the job summary table
+      [REQ-PWR-002 test_critical_battery_enters_safe_within_5s] tests/system/test_power.py:50: AssertionError
+      last fsw events: ... t=10 F_BATT_LOW_SET ... | t=432 F_BATT_CRIT_SET ... | t=432 MODE_CHANGE NORMAL -> SAFE
+   ```
+   The demo branch was deleted afterwards (owner's choice); the red run stays in the Actions history.
+
+### What the GitHub runs taught us (fixed in follow-up commits)
+
+- **A red unit job hid the system picture.** The first demo run turned red in the unit job and skipped the system job, so CI didn't say which requirement broke. Fixes:
+  - FDIR unit tests are tagged with the requirement they exercise;
+  - each job writes a requirement summary;
+  - the system job runs unless the run is cancelled;
+  - the summary's verdict logic: any failing evidence → FAIL; required-but-missing → FAIL; a method not run in this job → PENDING, never a false "all verified".
+- **Failures need to be readable without the raw logs** (GitHub only serves logs to signed-in users). Each failed system test now emits an `::error` annotation with its requirement, assertion and last fsw events, and each unverified requirement gets one too.
+- **Test isolation.** The first demo also failed REQ-MODE-002: its negative test created a critical fault by starting at 18 % battery, which isn't critical with the threshold broken to 15 %. It now starts at 10 %, so it depends only on MODE-002's own rule.
+- **Actions moved to current majors** (checkout/setup-python/upload-artifact v7, download-artifact v8) to clear the Node.js 20 deprecation warnings.
+- **My own process slip:** one commit was pushed with a syntax error in `conftest.py`. A shell heredoc mangled ``/`
+` escapes, and my check's output went through a pipe that hid the failing exit code. It was fixed within minutes, and commits are now gated on `py_compile` + `pytest --collect-only` exit codes.
+
+### Open item
+
+- **One unexplained CI failure.** Run [50202630427](https://github.com/upokharel05/orbitverify/actions/runs/50202630427) (`9f3ac16`) failed in the system job. The same test code passed on GitHub before and after, and many times locally. Its logs need a GitHub login and the annotations didn't exist yet, so the failing test is unknown. With annotations in place, the next occurrence will name it. Owner can check: open that run's *System tests* job (signed in), or download its `system-results` artifact (`results/failures/` holds the evidence).
+- **The nightly workflow hasn't run on GitHub yet.** It's scheduled for 09:00 UTC and can be started now from the Actions tab → *Nightly mission* → *Run workflow*. Locally it passed with two seeds.
 
 ## Problems found and fixed
 
