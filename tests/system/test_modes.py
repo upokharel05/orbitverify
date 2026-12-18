@@ -52,8 +52,11 @@ def test_safe_is_left_only_by_resume_normal(sat, orbit_events):
 def test_resume_rejected_while_critical_fault_active(sat, orbit_events):
     # Negative: battery critical -> SAFE; RESUME_NORMAL must be refused while
     # F_BATT_CRIT is active with the battery <= 40 %.
+    # 10 %: unambiguously critical, so this test depends on MODE-002's rule,
+    # not on the exact F_BATT_CRIT threshold (REQ-PWR-002 owns that). Found by
+    # the Phase 7 broken-threshold CI demo, where 18 % made this fail too.
     p = pass_window(orbit_events, min_len=300)
-    sat.boot(start_time=int(p["rise"]) - 300, start_battery_pct=18, speed=60)
+    sat.boot(start_time=int(p["rise"]) - 300, start_battery_pct=10, speed=60)
     sat.wait_event("F_BATT_CRIT_SET", within_s=60)
     sat.wait_link()
     ack, fwd = sat.command("RESUME_NORMAL")
