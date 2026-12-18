@@ -159,8 +159,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 def _gh_escape(text: str) -> str:
     # GitHub workflow-command escaping for annotation messages.
-    return text.replace("%", "%25").replace("", "%0D").replace("
-", "%0A")
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def pytest_terminal_summary(terminalreporter):
@@ -172,8 +171,7 @@ def pytest_terminal_summary(terminalreporter):
         # readable without opening (or having access to) the raw logs.
         for r in _RESULTS:
             if r["status"] == "fail":
-                body = r["message"] + ("
-" + r["evidence"] if r.get("evidence") else "")
+                body = r["message"] + ("\n" + r["evidence"] if r.get("evidence") else "")
                 tr.write_line(f"::error title={r['requirement']} {r['test']}::{_gh_escape(body)}")
     tr.section("Requirement verification (system tests)")
     by_req: dict[str, list[str]] = {}
