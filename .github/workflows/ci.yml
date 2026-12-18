@@ -28,11 +28,13 @@ jobs:
       - name: Build flight software (-Wall -Wextra -Werror) and unit tests
         run: docker compose --profile tools build fsw-build
 
+      # GoogleTest XML (carries the requirement tags) is written FIRST, so it
+      # exists even when tests fail; ctest then decides the step's result.
       - name: Flight software unit tests (ctest)
         run: >
           docker compose run --rm fsw-build sh -c
-          "ctest --output-on-failure --output-junit /src/results/junit-unit.xml
-          && ./tests/unit/ov_unit_tests --gtest_output=xml:/src/results/gtest-unit.xml > /dev/null"
+          "./tests/unit/ov_unit_tests --gtest_output=xml:/src/results/gtest-unit.xml > /dev/null;
+          ctest --output-on-failure --output-junit /src/results/junit-unit.xml"
 
       - name: Coverage of fsw/core (report only, no threshold)
         run: docker compose run --rm fsw-build sh /src/tools/coverage.sh
@@ -45,6 +47,10 @@ jobs:
       - name: Simulator unit tests
         run: docker compose run --rm --build sim-test pytest -q -p no:cacheprovider tests/unit/sim --junitxml=/app/results/junit-sim.xml
 
+      - name: Requirement summary (unit evidence)
+        if: always()
+        run: python3 tools/ci_summary.py --out results/summary-unit.md
+
       - name: Upload unit results
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,6 +61,9 @@ jobs:
   system:
     name: System tests (requirements)
     needs: unit
+    # Run even if unit tests failed (not if cancelled): every push gets the
+    # full requirement picture, and a red unit test doesn't hide system evidence.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -70,6 +79,7 @@ jobs:
         run: python -m pip install -r tests/system/requirements.txt
 
       - name: Fetch unit results (for the traceability table)
+        continue-on-error: true   # absent if the unit job failed before uploading
         uses: actions/download-artifact@v4
         with:
           name: unit-results

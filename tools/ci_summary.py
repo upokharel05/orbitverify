@@ -25,7 +25,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ICON = {"PASS": "✅ PASS", "FAIL": "❌ FAIL", "SKIP": "⚪ SKIP", "—": "—"}
+ICON = {"PASS": "✅ PASS", "FAIL": "❌ FAIL", "SKIP": "⚪ SKIP", "PENDING": "⏳ PENDING", "—": "—"}
 
 
 def requirements() -> list[dict]:
@@ -102,11 +102,16 @@ def main() -> None:
     unit = unit_results(unit_path)
     unit_ran = unit_path.exists()  # the nightly job runs system tests only
     system, runs = system_results(args.results)
+    system_ran = bool(runs)  # the unit job has no system results yet
     lines = ["## OV-1 requirement verification", ""]
     for run in runs:
         st = [r["status"] for r in run["results"]]
         lines.append(f"- **{run['kind']}** run `{run['run_id']}` @ `{run['git_sha'][:12]}`: "
                      f"{st.count('pass')} passed, {st.count('fail')} failed, {st.count('skip')} skipped")
+    if not system_ran:
+        lines.append("- System tests: not part of this job (see the system job's summary)")
+    if not unit_ran:
+        lines.append("- Unit tests: not part of this job")
     cov = coverage_line(args.results / "coverage" / "coverage.info")
     if cov:
         lines.append(f"- {cov}")
@@ -115,18 +120,37 @@ def main() -> None:
     for req in requirements():
         rid = req["id"]
         u, s = unit.get(rid, []), system.get(rid, [])
-        needed = []
-        if "unit" in req["verification"] and unit_ran:
-            needed.append(verdict(u) if u else "FAIL")   # required but no test = not verified
-        if "system" in req["verification"]:
-            needed.append(verdict(s) if s else "FAIL")
-        overall = "FAIL" if "FAIL" in needed else ("PASS" if needed and all(v == "PASS" for v in needed) else "SKIP")
+        # 1) Any failing evidence fails the requirement, required method or not.
+        # 2) A required method that ran in this job but has no tests: not verified.
+        # 3) A required method not run in this job: pending (e.g. the unit job
+        #    has no system results yet).
+        ran = {"unit": unit_ran, "system": system_ran}
+        got = {"unit": u, "system": s}
+        if "fail" in u + s:
+            overall = "FAIL"
+        else:
+            states = []
+            for method in req["verification"]:
+                if not ran.get(method, False):
+                    states.append("PENDING")
+                elif not got.get(method):
+                    states.append("FAIL")  # required but nothing verifies it
+                else:
+                    states.append(verdict(got[method]))
+            overall = ("FAIL" if "FAIL" in states else "PENDING" if "PENDING" in states
+                       else "PASS" if states and all(v == "PASS" for v in states) else "SKIP")
         if overall == "FAIL":
             failing.append(rid)
         cell = lambda st: f"{ICON[verdict(st)]} ({len(st)})" if st else "—"
         lines.append(f"| **{rid}**<br><sub>{req['text']}</sub> | {', '.join(req['verification'])} | "
                      f"{cell(u)} | {cell(s)} | {ICON[overall]} |")
-    lines += ["", f"**Not verified:** {', '.join(failing)}" if failing else "**All requirements verified.**"]
+    pending = [r["id"] for r in requirements() if r["id"] not in failing] if not (unit_ran and system_ran) else []
+    if failing:
+        lines += ["", f"**Not verified:** {', '.join(failing)}"]
+    elif pending:
+        lines += ["", "**No failures in this job.** Requirements needing evidence from another job are PENDING."]
+    else:
+        lines += ["", "**All requirements verified.**"]
     md = "\n".join(lines) + "\n"
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # emoji on any console

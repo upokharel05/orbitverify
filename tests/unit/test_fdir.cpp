@@ -77,6 +77,7 @@ TEST(Persistence, CountsSatSecondsNotCycles) {
 // ============================================================================
 
 TEST(FdirBattery, LowSetsAfter10sAndClearsAbove40) {
+    OV_REQUIREMENT("REQ-PWR-001");
     FaultManager fm;
     double set_at = -1;
     FdirOutputs o = run(fm, 0, 30, [](FdirInputs& in) { if (in.now >= 5) in.battery_pct = 29.0f; },
@@ -95,6 +96,7 @@ TEST(FdirBattery, LowSetsAfter10sAndClearsAbove40) {
 }
 
 TEST(FdirBattery, NoiseDipShorterThanPersistenceIsIgnored) {
+    OV_REQUIREMENT("REQ-PWR-001");
     FaultManager fm;
     FdirOutputs o = run(fm, 0, 60, [](FdirInputs& in) {
         if (static_cast<int>(in.now) % 9 == 0) in.battery_pct = 29.5f;  // brief dips
@@ -104,6 +106,7 @@ TEST(FdirBattery, NoiseDipShorterThanPersistenceIsIgnored) {
 }
 
 TEST(FdirBattery, CritRequestsSafeAndOnlyResumeAbove40Clears) {
+    OV_REQUIREMENT("REQ-PWR-002");
     FaultManager fm;
     double safe_at = -1;
     run(fm, 0, 20, [](FdirInputs& in) { in.battery_pct = 19.0f; }, &safe_at, "F_BATT_CRIT_SET");
@@ -129,6 +132,7 @@ TEST(FdirBattery, CritRequestsSafeAndOnlyResumeAbove40Clears) {
 }
 
 TEST(FdirBattery, SafeRequestIsAnEdgeNotEveryCycle) {
+    OV_REQUIREMENT("REQ-PWR-002");
     FaultManager fm;
     int safe_requests = 0;
     FdirOutputs o;
@@ -180,6 +184,7 @@ TEST(FdirSensors, OffsetSensorBlamedByMovingAverage) {
 }
 
 TEST(FdirSensors, BothFailedGoesBlindAndSafeUntilResetFaults) {
+    OV_REQUIREMENT("REQ-SEN-002");
     FaultManager fm;
     FdirOutputs o = run(fm, 0, 0, [](FdirInputs& in) { in.temp1_c = -999.0f; in.temp2_c = 150.0f; });
     EXPECT_TRUE(o.active[F(FaultId::TempBlind)]);
@@ -218,6 +223,7 @@ TEST(Tcs, BlindHeaterTimer10On20Off) {
 // ============================================================================
 
 TEST(FdirThermal, HotTier1ThenSafeAndClearBelow40) {
+    OV_REQUIREMENT("REQ-THM-002");
     FaultManager fm;
     double set_at = -1, safe_at = -1;
     FdirOutputs o;
@@ -252,6 +258,7 @@ TEST(FdirThermal, ColdForcesHeaterOn) {
 // ============================================================================
 
 TEST(FdirComms, RadioResetAt8hSafeAt12hClearOnContact) {
+    OV_REQUIREMENT("REQ-COM-001");
     FaultManager fm;
     FdirOutputs o = run(fm, 0, 0, [](FdirInputs& in) { in.contact_age_s = kCommsLostS - 1; });
     EXPECT_FALSE(o.active[F(FaultId::CommsLost)]);
@@ -269,6 +276,7 @@ TEST(FdirComms, RadioResetAt8hSafeAt12hClearOnContact) {
 }
 
 TEST(FdirTasks, ThreeRestartsWithinAnHourEscalateToSafe) {
+    OV_REQUIREMENT("REQ-WDG-001");
     FaultManager fm;
     FdirInputs in = nominal(100);
     FdirOutputs o;

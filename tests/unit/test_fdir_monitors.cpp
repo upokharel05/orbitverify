@@ -77,6 +77,7 @@ void set_temps(FdirInputs& in, float c) {
 // ============================================================================
 
 TEST(MonBattery, IsolationTellsSolarProblemFromLoadProblem) {
+    OV_REQUIREMENT("REQ-PWR-001");
     struct Case { bool sun; float amps; const char* expect; };
     const Case cases[] = {
         {true, 0.8f, "LOAD_OR_BATTERY"},     // sun + current: array fine, the load is draining
@@ -97,6 +98,7 @@ TEST(MonBattery, IsolationTellsSolarProblemFromLoadProblem) {
 }
 
 TEST(MonBattery, DeepDischargeSetsLowAndCritAndOneSafeRequest) {
+    OV_REQUIREMENT("REQ-PWR-002");
     FaultManager fm;
     int safe = 0;
     FdirOutputs o;
@@ -113,6 +115,7 @@ TEST(MonBattery, DeepDischargeSetsLowAndCritAndOneSafeRequest) {
 }
 
 TEST(MonBattery, EachNewOccurrenceIsCounted) {
+    OV_REQUIREMENT("REQ-PWR-001");
     FaultManager fm;
     run(fm, 0, 10, [](FdirInputs& in) { in.battery_pct = 25.0f; });   // set #1
     run(fm, 11, 11, [](FdirInputs& in) { in.battery_pct = 45.0f; });  // clear
@@ -121,6 +124,7 @@ TEST(MonBattery, EachNewOccurrenceIsCounted) {
 }
 
 TEST(MonBattery, ResumeAtExactly40PercentDoesNotClearCrit) {
+    OV_REQUIREMENT("REQ-PWR-002");
     FaultManager fm;
     run(fm, 0, 10, [](FdirInputs& in) { in.battery_pct = 15.0f; });
     FdirOutputs o = run(fm, 11, 11, [](FdirInputs& in) {
@@ -333,6 +337,7 @@ TEST(MonTempCold, Tier1AloneDoesNotRequestSafe) {
 // ============================================================================
 
 TEST(MonTempHot, SpikeShorterThan10sIgnored) {
+    OV_REQUIREMENT("REQ-THM-002");
     FaultManager fm;
     FdirOutputs o = run(fm, 0, 30, [](FdirInputs& in) {
         if (in.now >= 5 && in.now < 14) set_temps(in, 50.0f);  // 9 s
@@ -341,6 +346,7 @@ TEST(MonTempHot, SpikeShorterThan10sIgnored) {
 }
 
 TEST(MonTempHot, HysteresisBandKeepsCameraOffUntilBelow40) {
+    OV_REQUIREMENT("REQ-THM-002");
     FaultManager fm;
     run(fm, 0, 10, [](FdirInputs& in) { set_temps(in, 47.0f); });
     FdirOutputs o = run(fm, 11, 40, [](FdirInputs& in) { set_temps(in, 42.0f); });
@@ -358,6 +364,7 @@ TEST(MonTempHot, HysteresisBandKeepsCameraOffUntilBelow40) {
 // ============================================================================
 
 TEST(MonTaskFrozen, RestartsMoreThanAnHourApartDoNotEscalate) {
+    OV_REQUIREMENT("REQ-WDG-001");
     FaultManager fm;
     FdirInputs in = nominal(0);
     FdirOutputs o;
@@ -374,6 +381,7 @@ TEST(MonTaskFrozen, RestartsMoreThanAnHourApartDoNotEscalate) {
 }
 
 TEST(MonTaskFrozen, SeveralRestartsInOneCycleAreEachCounted) {
+    OV_REQUIREMENT("REQ-WDG-001");
     FaultManager fm;
     FdirInputs in = nominal(500);
     in.restart_total = 3;
