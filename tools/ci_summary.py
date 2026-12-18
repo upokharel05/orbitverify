@@ -157,6 +157,9 @@ def main() -> None:
     print(md)
     if args.out:
         args.out.write_text(md, encoding="utf-8")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for rid in failing:  # annotation per unverified requirement
+            print(f"::error title=Requirement not verified::{rid}: see the job summary table")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:

@@ -104,6 +104,10 @@ def sat(stack, pytestconfig, request):
             return
         path = out / f"{request.node.name}.json"
         path.write_text(json.dumps({"state": state, "recording": records}), encoding="utf-8")
+        tail = [f"t={e['sat_time']:.0f} {e['event_id']} {e['message']}" for e in s.events()[-8:]]
+        for r in _RESULTS:
+            if r["test"] == request.node.name:
+                r["evidence"] = "last fsw events: " + " | ".join(tail)
         print(f"\n--- evidence saved to {path.relative_to(REPO)} ---")
         for e in s.events()[-40:]:
             print(f"  t={e['sat_time']:>8.0f}  {e['severity']:<4} {e['event_id']:<22} {e['message']}  {e['data']}")
@@ -153,10 +157,24 @@ def pytest_sessionfinish(session, exitstatus):
     (RESULTS / f"run-{stamp}.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
 
+def _gh_escape(text: str) -> str:
+    # GitHub workflow-command escaping for annotation messages.
+    return text.replace("%", "%25").replace("", "%0D").replace("
+", "%0A")
+
+
 def pytest_terminal_summary(terminalreporter):
     if not _RESULTS:
         return
     tr = terminalreporter
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # One annotation per failed test: shows on the run page and in PRs,
+        # readable without opening (or having access to) the raw logs.
+        for r in _RESULTS:
+            if r["status"] == "fail":
+                body = r["message"] + ("
+" + r["evidence"] if r.get("evidence") else "")
+                tr.write_line(f"::error title={r['requirement']} {r['test']}::{_gh_escape(body)}")
     tr.section("Requirement verification (system tests)")
     by_req: dict[str, list[str]] = {}
     for r in _RESULTS:
