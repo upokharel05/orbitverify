@@ -158,3 +158,28 @@ def test_snapshot_reports_image_truth(sim):
     assert st["taken_total"] == 1
     assert st["recent_images"][0]["id"] == 1
     assert "target" in st["recent_images"][0]
+
+
+def test_recording_scales_to_a_full_day(sim):
+    # Regression (Phase 7): a 24 h mission holds ~180 000 packets. Polling for
+    # "what's new" must not get slower as the day goes on.
+    import json, time
+    sim.reset(seed=1)
+    pkt = {"type": "TELEMETRY", "x": 1}
+    raw = json.dumps(pkt)
+    for _ in range(200_000):
+        sim.record("fsw", pkt, raw=raw)
+    t0 = time.perf_counter()
+    for _ in range(100):
+        doc = json.loads(sim.get_recording_json(since_seq=sim.rec_seq - 50, limit=20000))
+    per_poll = (time.perf_counter() - t0) / 100
+    assert len(doc["packets"]) == 50 and doc["next_seq"] == sim.rec_seq
+    assert per_poll < 0.005, f"{per_poll * 1e3:.1f} ms per poll"
+
+
+def test_recording_json_matches_python_view(sim):
+    sim.reset(seed=1)
+    sim.handle_fsw_packet({"type": "EVENT", "event_id": "X"}, raw='{"type":"EVENT","event_id":"X"}')
+    sim.handle_uplink(ovi.command(0, 0.0, cmd_seq=1, name="NOOP"))
+    import json
+    assert json.loads(sim.get_recording_json()) == sim.get_recording()

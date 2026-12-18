@@ -1,0 +1,92 @@
+# CI (DESIGN.md §10): every push and pull request.
+#   unit   -> build fsw with -Werror, unit tests (+ coverage, report only), sim unit tests,
+#             and prove the flight-like binary contains no test-hook code
+#   system -> the full system-test campaign (all 12 requirements) against the real stack
+# Artifacts: results/ (JUnit, GoogleTest XML, results JSON, coverage, failure evidence).
+# Job summary: requirement traceability table (tools/ci_summary.py).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Build + unit tests + coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build flight software (-Wall -Wextra -Werror) and unit tests
+        run: docker compose --profile tools build fsw-build
+
+      - name: Flight software unit tests (ctest)
+        run: >
+          docker compose run --rm fsw-build sh -c
+          "ctest --output-on-failure --output-junit /src/results/junit-unit.xml
+          && ./tests/unit/ov_unit_tests --gtest_output=xml:/src/results/gtest-unit.xml > /dev/null"
+
+      - name: Coverage of fsw/core (report only, no threshold)
+        run: docker compose run --rm fsw-build sh /src/tools/coverage.sh
+
+      - name: Normal build contains no test hooks
+        run: |
+          docker compose run --rm fsw-build sh -c "! nm -C ov1_fsw | grep -qi test_hook"
+          echo "no test-hook symbols in the flight-like binary"
+
+      - name: Simulator unit tests
+        run: docker compose run --rm --build sim-test pytest -q -p no:cacheprovider tests/unit/sim --junitxml=/app/results/junit-sim.xml
+
+      - name: Upload unit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-results
+          path: results/
+
+  system:
+    name: System tests (requirements)
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test runner
+        run: python -m pip install -r tests/system/requirements.txt
+
+      - name: Fetch unit results (for the traceability table)
+        uses: actions/download-artifact@v4
+        with:
+          name: unit-results
+          path: results/
+
+      - name: System tests (builds and starts the stack with OV_TEST_HOOKS=ON)
+        env:
+          OV_RUN_KIND: ci
+        run: python -m pytest -v
+
+      - name: Requirement traceability summary
+        if: always()
+        run: python tools/ci_summary.py --out results/summary.md
+
+      - name: Upload system results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-results
+          path: results/

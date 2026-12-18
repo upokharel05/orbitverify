@@ -16,8 +16,9 @@ deterministic: the same seed gives the same sensor noise on any machine.
 
 from __future__ import annotations
 
+import json
 import random
-from collections import Counter, deque
+from collections import Counter
 from dataclasses import asdict, replace
 from datetime import timedelta
 from typing import Any
@@ -31,7 +32,7 @@ from .orbit import OrbitModel, OrbitState
 MIN_SPEED = 1.0    # DESIGN.md §6.8
 MAX_SPEED = 600.0
 DEAD_SENSOR_C = -999.0   # what a dead temperature sensor reads (§6.8)
-RECORDING_MAX = 300_000  # packets kept for /recording (> 24 h of fsw output at 1 Hz)
+RECORDING_MAX = 400_000  # packets kept for /recording (> 24 h of fsw output: ~180 000)
 
 # Injectable faults (DESIGN.md §6.8) and their default parameters.
 FAULTS: dict[str, dict[str, Any]] = {
@@ -55,7 +56,11 @@ class Simulator:
         self.cfg = cfg
         self.orbit = orbit
         self.speed_factor = min(max(cfg.default_speed, MIN_SPEED), MAX_SPEED)
-        self.recording: deque[dict[str, Any]] = deque(maxlen=RECORDING_MAX)
+        # /recording: one tuple per packet (rec_seq, rx_sat_time, source,
+        # forwarded, type, raw JSON text). Raw text is ~5x smaller than a dict
+        # and can be served without re-encoding; rec_seq is contiguous, so
+        # "since N" is a list index, not a scan (a 24 h run holds ~180 000).
+        self._rec: list[tuple[int, int, str, bool | None, str, str]] = []
         self.rec_seq = 0  # never reset: tests can keep using since_seq across resets
         self.reset(cfg.default_seed)
 
@@ -89,7 +94,7 @@ class Simulator:
         self.uplink = Counter()     # forwarded / dropped ground commands
         self.downlink = Counter()   # fsw packets sent over the radio / not
         self.last_fsw_telemetry: dict[str, Any] | None = None
-        self.recording.clear()      # a new scenario starts a new log
+        self._rec = []              # a new scenario starts a new log
         self._orbit_now: OrbitState = self.orbit.state(self.sat_time)
 
     def set_speed(self, factor: float) -> None:
@@ -199,12 +204,12 @@ class Simulator:
             speed_factor=self.speed_factor,
         )
 
-    def handle_fsw_packet(self, packet: dict[str, Any]) -> bool:
+    def handle_fsw_packet(self, packet: dict[str, Any], raw: str | None = None) -> bool:
         """React to a (schema-valid) packet from the fsw. Returns True if it may
         also go down the radio link (TELEMETRY/EVENT/ACK during a pass)."""
         ptype = packet["type"]
         self.rx_counts[ptype] += 1
-        self.record("fsw", packet)
+        self.record("fsw", packet, raw=raw)
         if ptype == "TELEMETRY":
             self.last_fsw_telemetry = packet
         if ptype == "ACTUATOR":
@@ -222,39 +227,70 @@ class Simulator:
         self.downlink["sent" if radio else "not_in_contact"] += 1
         return radio
 
-    def handle_uplink(self, packet: dict[str, Any]) -> bool:
+    def handle_uplink(self, packet: dict[str, Any], raw: str | None = None) -> bool:
         """A COMMAND from the ground. Returns True if it reaches the fsw."""
         ok = self.radio_link_up()
         self.uplink["forwarded" if ok else "dropped"] += 1
-        self.record("ground", packet, forwarded=ok)
+        self.record("ground", packet, forwarded=ok, raw=raw)
         return ok
 
     # ---- /recording ----------------------------------------------------------------
 
-    def record(self, source: str, packet: dict[str, Any], **extra: Any) -> None:
+    def record(self, source: str, packet: dict[str, Any], forwarded: bool | None = None,
+               raw: str | None = None) -> None:
         self.rec_seq += 1
-        self.recording.append({"rec_seq": self.rec_seq, "rx_sat_time": self.sat_time,
-                               "source": source, **extra, "packet": packet})
+        if raw is None:
+            raw = json.dumps(packet, separators=(",", ":"))
+        self._rec.append((self.rec_seq, self.sat_time, source, forwarded, packet["type"], raw))
+        if len(self._rec) > RECORDING_MAX:
+            del self._rec[: RECORDING_MAX // 10]  # trim 10 % at a time (amortised O(1))
+
+    def _scan(self, since_seq: int, limit: int, types: set[str] | None):
+        """Records after since_seq (optionally only some types), up to `limit`.
+        Returns (records, next_seq): next_seq is the last record LOOKED AT, so a
+        filtered query moves forward instead of rescanning."""
+        if not self._rec:
+            return [], max(since_seq, self.rec_seq)
+        first = self._rec[0][0]
+        i = max(0, since_seq + 1 - first)
+        out, last = [], max(since_seq, first - 1)
+        while i < len(self._rec) and len(out) < limit:
+            r = self._rec[i]
+            last = r[0]
+            if not types or r[4] in types:
+                out.append(r)
+            i += 1
+        return out, last
+
+    def _meta(self, next_seq: int) -> dict[str, int]:
+        first = self._rec[0][0] if self._rec else self.rec_seq + 1
+        return {"next_seq": next_seq, "first_available_seq": first, "latest_seq": self.rec_seq}
 
     def get_recording(self, since_seq: int = 0, limit: int = 5000,
                       types: set[str] | None = None) -> dict[str, Any]:
-        out = []
-        for r in self.recording:  # deque: oldest first
-            if r["rec_seq"] <= since_seq:
-                continue
-            if types and r["packet"]["type"] not in types:
-                continue
-            out.append(r)
-            if len(out) >= limit:
-                break
-        first = self.recording[0]["rec_seq"] if self.recording else self.rec_seq + 1
-        return {
-            "packets": out,
-            # Pass this back as since_seq to continue where you left off.
-            "next_seq": out[-1]["rec_seq"] if out else max(since_seq, first - 1),
-            "first_available_seq": first,
-            "latest_seq": self.rec_seq,
-        }
+        """Same content as GET /recording, as Python objects (tests, tools)."""
+        recs, nxt = self._scan(since_seq, limit, types)
+        packets = []
+        for seq, t, src, fwd, _ptype, raw in recs:
+            entry: dict[str, Any] = {"rec_seq": seq, "rx_sat_time": t, "source": src}
+            if fwd is not None:
+                entry["forwarded"] = fwd
+            entry["packet"] = json.loads(raw)
+            packets.append(entry)
+        # Pass next_seq back as since_seq to continue where you left off.
+        return {"packets": packets, **self._meta(nxt)}
+
+    def get_recording_json(self, since_seq: int = 0, limit: int = 5000,
+                           types: set[str] | None = None) -> str:
+        """GET /recording as JSON text, assembled from the stored raw packets
+        (no decode/encode of each packet: fast even for 20 000 at a time)."""
+        recs, nxt = self._scan(since_seq, limit, types)
+        parts = []
+        for seq, t, src, fwd, _ptype, raw in recs:
+            f = "" if fwd is None else f'"forwarded":{"true" if fwd else "false"},'
+            parts.append(f'{{"rec_seq":{seq},"rx_sat_time":{t},"source":"{src}",{f}"packet":{raw}}}')
+        meta = json.dumps(self._meta(nxt))[1:-1]
+        return '{"packets":[' + ",".join(parts) + "]," + meta + "}"
 
     # ---- Introspection (GET /state) -----------------------------------------------
 
@@ -320,5 +356,8 @@ class Simulator:
                 "fsw_rx_rejected": self.rx_rejected,
                 "last_actuator_sat_time": self.last_actuator_sat_time,
             },
-            "recording": {"latest_seq": self.rec_seq, "size": len(self.recording)},
+            "recording": {"latest_seq": self.rec_seq, "size": len(self._rec)},
+            # The fsw's own latest view (its last TELEMETRY packet), so clients
+            # can watch it without pulling the whole recording.
+            "fsw_telemetry": self.last_fsw_telemetry,
         }

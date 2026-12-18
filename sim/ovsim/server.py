@@ -19,11 +19,12 @@ import json
 import logging
 import os
 import socket
+import time
 from typing import Any
 
 import ovinterfaces as ovi
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from .sim import FAULTS, MAX_SPEED, MIN_SPEED, FaultError, Simulator
@@ -180,7 +181,7 @@ class FswLink(asyncio.DatagramProtocol):
                 self._bad_logged += 1
                 log.warning("rejected packet from %s: %s", addr, exc)
             return
-        over_radio = self.sim.handle_fsw_packet(packet)
+        over_radio = self.sim.handle_fsw_packet(packet, raw=data.decode())
         if packet["type"] == "TELEMETRY":
             self.lockstep.on_telemetry(packet["sat_time"])
         self.send(tagged(packet, "egse"), self.egse)       # lab test port: always
@@ -212,7 +213,7 @@ class GroundLink(asyncio.DatagramProtocol):
         if packet["type"] != "COMMAND":
             log.warning("uplink: ignoring %s packet from %s", packet["type"], addr)
             return
-        if self.sim.handle_uplink(packet):
+        if self.sim.handle_uplink(packet, raw=data.decode()):
             self.fsw_link.send(data, self.fsw_link.fsw)  # unchanged bytes, as received
 
 
@@ -232,6 +233,7 @@ class Clock:
         deadline = loop.time()
         while True:
             gen = self.generation
+            tick_start = loop.time()
             self.link.lockstep.arm(self.sim.sat_time)
             self.link.send(ovi.encode(self.sim.sensor_packet()), self.link.fsw)
             await self.link.lockstep.wait()  # lock-step: the fsw has finished this sat-second
@@ -242,7 +244,12 @@ class Clock:
             period = 1.0 / self.sim.speed_factor
             deadline += period
             delay = deadline - loop.time()
+            if loop.time() - tick_start > 1.0:
+                # Diagnostics: one tick took > 1 s real (blocked loop or a stalled fsw).
+                log.warning("tick at t=%d took %.1f s real", self.sim.sat_time, loop.time() - tick_start)
             if delay < -1.0:
+                # Behind schedule: normal in lock-step when the fsw sets a slower
+                # pace than the speed factor. Resync instead of sprinting.
                 deadline = loop.time()
             await asyncio.sleep(max(delay, 0.0))
 
@@ -288,6 +295,17 @@ class FaultRequest(BaseModel):
 
 def create_app(sim: Simulator, clock: Clock) -> FastAPI:
     app = FastAPI(title="OV-1 simulator control API", version="0.4.0")
+
+    @app.middleware("http")
+    async def log_slow_requests(request, call_next):
+        # Diagnostics: everything shares one event loop, so a slow handler
+        # stalls the clock too. Anything over 1 s is worth knowing about.
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        dt = time.perf_counter() - t0
+        if dt > 1.0:
+            log.warning("slow request %s %s took %.1f s", request.method, request.url.path, dt)
+        return response
 
     @app.get("/health")
     async def health() -> dict:
@@ -335,9 +353,9 @@ def create_app(sim: Simulator, clock: Clock) -> FastAPI:
     @app.get("/recording")
     async def recording(since_seq: int = Query(0, ge=0),
                         limit: int = Query(5000, ge=1, le=50000),
-                        types: str = Query("", description="comma-separated packet types")) -> dict:
+                        types: str = Query("", description="comma-separated packet types")) -> Response:
         wanted = {t for t in types.split(",") if t} or None
-        return sim.get_recording(since_seq, limit, wanted)
+        return Response(sim.get_recording_json(since_seq, limit, wanted), media_type="application/json")
 
     return app
 

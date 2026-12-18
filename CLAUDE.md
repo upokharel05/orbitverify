@@ -57,7 +57,8 @@ python -m venv .venv && .venv/Scripts/pip install -r tests/system/requirements.t
 .venv/Scripts/python -m pytest -v                 # system tests: builds + starts the stack (OV_TEST_HOOKS=ON), ~6 min
 .venv/Scripts/python -m pytest -v --keep-stack --no-build   # faster re-runs against the running stack
 .venv/Scripts/python -m pytest tests/system/test_power.py -v # one file
-.venv/Scripts/python -m pytest -m nightly         # 24 h mission run (Phase 7)
+.venv/Scripts/python -m pytest -m nightly -v -s   # 24 h mission run (~3 min); OV_MISSION_SEED=YYYYMMDD to replay a night
+python tools/ci_summary.py                        # requirement traceability table from results/ (also the CI job summary)
 # results: results/run-<timestamp>.json (DESIGN §9.3) + results/junit-system.xml
 ```
 

@@ -12,13 +12,14 @@ Standard library only (plus pytest).
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
 import subprocess
 import time
 import urllib.error
-import urllib.request
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,12 +44,48 @@ def compose(*args: str, env_extra: dict[str, str] | None = None, check: bool = T
 
 
 class SimClient:
-    def _call(self, method: str, path: str, body: Any = None) -> Any:
+    """HTTP client for the sim control API over ONE persistent keep-alive
+    connection. Opening a new TCP connection per request (~20/s while polling)
+    occasionally hung for 15 s in Docker Desktop's port forwarding on Windows,
+    while the simulator itself logged no slow request (Phase 7 finding)."""
+
+    def __init__(self, url: str = SIM_URL) -> None:
+        u = urllib.parse.urlsplit(url)
+        self._host, self._port = u.hostname or "localhost", u.port or 80
+        self._conn: http.client.HTTPConnection | None = None
+        self._last_used = 0.0
+
+    IDLE_RECONNECT_S = 2.0  # uvicorn closes idle keep-alive connections after 5 s
+
+    def _request(self, method: str, path: str, body: Any) -> Any:
+        if self._conn is not None and time.monotonic() - self._last_used > self.IDLE_RECONNECT_S:
+            self.close()  # don't send on a connection the server may have closed
+        if self._conn is None:
+            self._conn = http.client.HTTPConnection(self._host, self._port, timeout=15)
+        self._last_used = time.monotonic()
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(SIM_URL + path, data=data, method=method,
-                                     headers={"content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.loads(r.read())
+        self._conn.request(method, path, body=data, headers={"content-type": "application/json"})
+        r = self._conn.getresponse()
+        payload = r.read()
+        self._last_used = time.monotonic()
+        if r.status >= 400:
+            raise urllib.error.HTTPError(path, r.status, payload.decode(errors="replace"), r.headers, None)
+        return json.loads(payload)
+
+    def _call(self, method: str, path: str, body: Any = None) -> Any:
+        try:
+            return self._request(method, path, body)
+        except (OSError, http.client.HTTPException) as exc:
+            self.close()  # drop the broken connection
+            if method != "GET":
+                raise  # never resend a POST/DELETE: it could apply twice
+            print(f"[ovtest] {method} {path}: {exc!r}; reconnecting and retrying once")
+            return self._request(method, path, body)
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     def get(self, path: str) -> Any:
         return self._call("GET", path)
@@ -62,7 +99,7 @@ class SimClient:
     def healthy(self) -> bool:
         try:
             return self.get("/health")["status"] == "ok"
-        except (urllib.error.URLError, ConnectionError, OSError):
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
             return False
 
 
@@ -213,11 +250,12 @@ class Sat:
     def command(self, name: str, cmd_seq: int | None = None) -> tuple[Packet, float]:
         """Send a command during a pass and wait for its ACK. Returns (ack,
         forwarded_at): the sat_time the simulator handed it to the fsw."""
-        seq = self.send_command(name, cmd_seq)
+        n_before = len(self.refresh())  # only look at what arrives AFTER sending:
+        seq = self.send_command(name, cmd_seq)  # a replayed cmd_seq has an older ACK
 
         def find():
             fwd = ack = None
-            for r in self.refresh():
+            for r in self.refresh()[n_before:]:
                 p = r["packet"]
                 if p.get("cmd_seq") != seq:
                     continue
